@@ -66,6 +66,11 @@ LOCAL_PATH_WAIT_SECS = 3.0
 # must match the [[...]] section names in the template (pinned by tests).
 ANNOUNCE_IFACES = {"rnode": "RNode LoRa", "modem73": "MODEM73 Soundmodem"}
 
+# How often the lane refreshes rnsd's path entry for our own lxmf.delivery
+# destination (see _path_keepalive_loop). Local-socket only, nothing on air, so
+# short enough to recover quickly after an rnsd restart wipes the entry.
+PATH_KEEPALIVE_SECS = 600
+
 # How long announce_on() waits after our announce for rnsd to store it before
 # asking the control plugin to re-send it (local socket round trip ~0.3 s).
 ANNOUNCE_ON_WAIT_SECS = 1.0
@@ -151,6 +156,7 @@ class RnsLane:
         self._pubkey: Optional[bytes] = None   # our identity public key (for the card)
         self._stop = threading.Event()
         self._announce_thread: Optional[threading.Thread] = None
+        self._keepalive_thread: Optional[threading.Thread] = None
         self._started = False
         # In-memory buffer of lxmf.delivery announces heard on any interface.
         # Discovery stays out-of-band/contact-based; this only lets the operator
@@ -232,6 +238,10 @@ class RnsLane:
         self._preload_contacts()
 
         self._started = True
+        # Both modes: keep rnsd holding a path for our own destination so it
+        # can answer peers' path requests (see _path_keepalive_loop).
+        self._keepalive_thread = threading.Thread(target=self._path_keepalive_loop, daemon=True)
+        self._keepalive_thread.start()
         # Announce timer in auto mode (the default). In manual mode nothing is
         # broadcast until announce() is called explicitly. Either way rnsd keeps
         # these off the access_point radios (RNode/modem73).
@@ -480,6 +490,35 @@ class RnsLane:
         socket is unreachable.
         """
         return next((e for e in reti.path_table() if e.get("hash") == dest_hash_hex), None)
+
+    def refresh_local_path(self) -> bool:
+        """Register our lxmf.delivery path with rnsd. Emits nothing on air.
+
+        rnsd only relays a local client's path-request answer back to the
+        network if, when the request arrived, its path table already held an
+        entry for that destination (RNS Transport.path_request /
+        pending_local_path_requests). That entry is created by our announces and
+        expires after a week — or immediately on an rnsd restart — so with
+        manual announces it goes stale and peers' path requests go unanswered.
+
+        A path-response announce sent from a local client is stored by rnsd but
+        never rebroadcast (rnsd skips retransmission for context PATH_RESPONSE),
+        so this keeps the entry live without breaking manual/LPI mode.
+        """
+        if not self._started:
+            return False
+        try:
+            self._delivery.announce(path_response=True)
+            return True
+        except Exception as e:
+            log(f"local path refresh error: {e}")
+            return False
+
+    def _path_keepalive_loop(self) -> None:
+        # Both modes. First refresh right away, then on the interval.
+        while not self._stop.is_set():
+            self.refresh_local_path()
+            self._stop.wait(PATH_KEEPALIVE_SECS)
 
     def _announce_loop(self) -> None:
         # Auto mode only. First announce shortly after start, then on the interval.

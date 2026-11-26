@@ -397,6 +397,70 @@ def test_announce_on_rejects_unknown_iface_and_reports_errors(monkeypatch):
     assert "unreachable" in lane.announce_on("rnode")["error"]
 
 
+# ── own-path keepalive (regression) ──────────────────────────────
+# Bug: with announce_mode=manual, rnsd's path entry for our own lxmf.delivery
+# expired (7 days / rnsd restart). rnsd then dropped our answer to a peer's path
+# request (it only relays a local client's path response if it already held a
+# path), so node 47 never answered node 42's REQ PATH over a working wlan1 link.
+class _FakeDelivery:
+    def __init__(self):
+        self.calls = []
+
+    def announce(self, app_data=None, path_response=False, attached_interface=None,
+                 tag=None, send=True):
+        self.calls.append({"path_response": path_response,
+                           "attached_interface": attached_interface})
+
+
+def test_refresh_local_path_is_path_response_only(monkeypatch):
+    """Must be a path-response announce (stored by rnsd, never rebroadcast) and
+    must not go through the LXMF router's broadcast announce."""
+    lane = _started_lane(monkeypatch)
+    lane._delivery = _FakeDelivery()
+    lane._router = types.SimpleNamespace(
+        announce=lambda *a, **k: pytest.fail("refresh must not broadcast-announce"))
+    assert lane.refresh_local_path() is True
+    assert lane._delivery.calls == [{"path_response": True, "attached_interface": None}]
+
+
+def test_refresh_local_path_noop_when_not_started():
+    from nucleusd.messaging import rns_lane
+    lane = rns_lane.RnsLane(display_name="0042-nucleus", announce_mode="manual")
+    lane._delivery = _FakeDelivery()
+    assert lane.refresh_local_path() is False
+    assert lane._delivery.calls == []
+
+
+def test_refresh_local_path_survives_announce_error(monkeypatch):
+    lane = _started_lane(monkeypatch)
+
+    def _boom(**k):
+        raise OSError("shared instance socket closed")
+    lane._delivery = types.SimpleNamespace(announce=_boom)
+    assert lane.refresh_local_path() is False
+
+
+def test_path_keepalive_runs_in_manual_mode_and_repeats(monkeypatch):
+    """The keepalive refreshes immediately, then on PATH_KEEPALIVE_SECS, in
+    manual mode too (the mode the bug hit)."""
+    from nucleusd.messaging import rns_lane
+    lane = _started_lane(monkeypatch)
+    lane.announce_mode = "manual"
+    lane._delivery = _FakeDelivery()
+    waits = []
+
+    def _wait(secs):
+        waits.append(secs)
+        if len(waits) == 3:
+            lane._stop.set()
+        return lane._stop.is_set()
+    monkeypatch.setattr(lane._stop, "wait", _wait)
+    lane._path_keepalive_loop()
+    assert len(lane._delivery.calls) == 3
+    assert all(c["path_response"] for c in lane._delivery.calls)
+    assert waits == [rns_lane.PATH_KEEPALIVE_SECS] * 3
+
+
 def test_request_path_emits_one_request(monkeypatch):
     lane = _started_lane(monkeypatch)
     res = lane.request_path(FIXTURE_LXMF)
