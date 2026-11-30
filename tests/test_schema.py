@@ -71,6 +71,12 @@ def test_meshtastic_tx_enabled_defaults_on():
     assert cfg(meshtastic={"tx_enabled": False}).meshtastic.tx_enabled is False
 
 
+def test_eth0_dhcp_server_defaults_off():
+    # eth0 defaults to wan (DHCP client); lan = DHCP server (Radios page switch).
+    assert cfg().eth0.mode == "wan"
+    assert cfg(eth0={"mode": "lan"}).eth0.mode == "lan"
+
+
 def test_br_lan_prefix_override():
     c = cfg(br_lan={"subnet_prefix": "10.20.200"})
     assert c.br_lan_ip == "10.20.200.1"

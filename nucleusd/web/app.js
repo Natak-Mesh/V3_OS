@@ -811,6 +811,7 @@ const PAGES = {
       const mesh = r.mesh || {};
       const mt = r.meshtastic || {};
       const ap = r.ap || {};
+      const dhcp = r.eth0_dhcp || {};
       const meshOn = mesh.on !== false;
       let h = `<div class="content"><div class="page-title" style="padding-left:0">Interfaces</div><table>` +
         `<tr><th>Iface</th><th>State</th><th>Addr</th></tr>`;
@@ -831,6 +832,9 @@ const PAGES = {
         { type: "button", label: "Access point",
           onEnter: (S) => rfSetAp(S, !ap.on),
           action: sw(ap.on, (S) => rfSetAp(S, !ap.on)) },
+        { type: "button", label: "eth0 DHCP server",
+          onEnter: (S) => setEth0Dhcp(S, !dhcp.on),
+          action: sw(dhcp.on, (S) => setEth0Dhcp(S, !dhcp.on)) },
         { type: "content", html: h },
       ] };
     },
@@ -2871,7 +2875,7 @@ async function powerOp(S, action) {
 
 // ── Radios (RF on/off) actions ─────────────────────────────────
 // A config-backed toggle: read-modify-write one key via PUT /config, then apply.
-// Used for the persistent radios (wlan1 mesh, Meshtastic TX). `section`/`key` is
+// Used for the persistent switches (wlan1 mesh, Meshtastic TX, eth0 DHCP). `section`/`key` is
 // the config path to set; `val` the new value; `label` for status/apply output.
 async function rfSaveAndApply(S, section, key, val, label) {
   S.msg(label + "… (saving)");
@@ -2919,6 +2923,19 @@ async function rfSetAp(S, on) {
   if (!(ok && d.ok)) return S.msg("AP toggle failed: " + (d.detail || "error"), false);
   S.msg(on ? "AP on" : "AP off");
   return S.reload();
+}
+
+// eth0 DHCP server on/off (persists) = eth0.mode lan/wan. Either direction
+// re-addresses eth0, so confirm first.
+async function setEth0Dhcp(S, on) {
+  if (!confirm(on
+    ? "Turn the eth0 DHCP server ON? eth0 drops its DHCP-learned address and " +
+      "serves addresses instead — never do this on a cable to a router. " +
+      "Persists across reboots."
+    : "Turn the eth0 DHCP server OFF? eth0 becomes a DHCP client; devices " +
+      "plugged into it stop getting addresses. Persists across reboots.")) return;
+  return rfSaveAndApply(S, "eth0", "mode", on ? "lan" : "wan",
+    on ? "eth0 DHCP server on" : "eth0 DHCP server off");
 }
 
 // Launch the node update, then poll progress. The update restarts nucleusd

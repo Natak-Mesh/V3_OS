@@ -22,10 +22,15 @@ class _Halow:
     bandwidth_mhz = 1
 
 
+class _Eth0:
+    mode = "wan"
+
+
 class _Cfg:
     mesh = _Mesh()
     meshtastic = _Meshtastic()
     halow = _Halow()
+    eth0 = _Eth0()
     halow_freq_mhz = 915.5
 
 
@@ -127,3 +132,17 @@ def test_radios_degrades_when_config_unavailable(monkeypatch):
     assert r["mesh"]["rf_mismatch"] is None    # unknown -> no false alarm
     assert r["ap"]["on"] is False              # hostapd inactive
     assert r["halow"]["on"] is None            # config unreadable -> unknown
+    assert r["eth0_dhcp"]["on"] is None
+
+
+def test_radios_eth0_dhcp_follows_eth0_mode(monkeypatch):
+    # wan (default) = DHCP client -> switch off; lan = DHCP server -> on.
+    _wire(monkeypatch, cfg=_Cfg(),
+          phy_blocked={"phy1": False, "phy0": False}, hostapd="active")
+    assert status.radios()["eth0_dhcp"] == {"on": False, "persistent": True}
+
+    class _Lan(_Cfg):
+        eth0 = type("E", (), {"mode": "lan"})()
+    _wire(monkeypatch, cfg=_Lan(),
+          phy_blocked={"phy1": False, "phy0": False}, hostapd="active")
+    assert status.radios()["eth0_dhcp"]["on"] is True

@@ -370,3 +370,17 @@ def test_system_page_merged_into_radios():
     radios = app_js[app_js.index("  radios: {"):app_js.index("  halow: {")]
     assert "st.interfaces" in radios, "interface table missing from radios page"
     assert "Object.entries(st.services" not in app_js, "services list should be gone"
+
+
+def test_radios_page_has_eth0_dhcp_switch():
+    """eth0 DHCP server switch: driven by status.radios.eth0_dhcp, persisted as
+    eth0.mode (lan/wan) through the config pipeline — no separate endpoint."""
+    web = Path(__file__).resolve().parent.parent / "nucleusd" / "web"
+    app_js = (web / "app.js").read_text()
+    radios = app_js[app_js.index("  radios: {"):app_js.index("  halow: {")]
+    assert "r.eth0_dhcp" in radios
+    assert 'label: "eth0 DHCP server"' in radios
+    fn = app_js[app_js.index("async function setEth0Dhcp"):]
+    fn = fn[:fn.index("\n}\n")]
+    assert 'rfSaveAndApply(S, "eth0", "mode", on ? "lan" : "wan"' in fn
+    assert "confirm(" in fn
