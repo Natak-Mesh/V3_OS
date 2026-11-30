@@ -509,6 +509,7 @@ def radios() -> dict:
       * mesh (wlan1) — config mesh.enabled + live phy1 rfkill soft-block.
       * meshtastic   — config tx_enabled (receive-only when false) + meshtasticd unit.
       * ap (wlan0)   — live only (outside the pipeline): phy0 rfkill + hostapd unit.
+      * eth0_dhcp    — config eth0.mode: lan = DHCP server, wan = DHCP client.
 
     Each radio reports `on` as the operator-facing state. `rf_blocked` is the live
     rfkill view (None = unknown, e.g. off-box or phy absent). `mesh.rf_mismatch`
@@ -570,6 +571,11 @@ def radios() -> dict:
             "rf_blocked": ap_blocked,
             "hostapd": units.get("hostapd"),
             "persistent": False,  # resets ON at boot (README §4)
+        },
+        "eth0_dhcp": {
+            # on = eth0 serves DHCP (mode lan); off = DHCP client (mode wan).
+            "on": (cfg.eth0.mode == "lan") if cfg else None,
+            "persistent": True,
         },
     }
 

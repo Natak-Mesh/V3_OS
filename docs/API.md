@@ -132,14 +132,16 @@ operator-facing state; `rf_blocked` is the live rfkill soft-block (`null` =
 unknown). `mesh.rf_mismatch` is `true` when the live wlan1 radio disagrees with
 `mesh.enabled` (e.g. enabled in config but still rfkill-blocked — apply or
 reboot), `false` when they agree, `null` if either is unknown; the MESH
-CONNECTIONS page alerts on it. `mesh` and `meshtastic` are `persistent`
+CONNECTIONS page alerts on it. `eth0_dhcp.on` is `true` when eth0 serves DHCP
+(`eth0.mode: lan`). `mesh`, `meshtastic` and `eth0_dhcp` are `persistent`
 (config-backed); `ap` is live only and resets ON at boot. All best-effort —
 `radios` is `null` if it can't be read.
 ```bash
 curl -s http://localhost:8080/api/v1/status | jq .radios
 # {"mesh":{"on":true,"rf_blocked":false,"rf_mismatch":false,"persistent":true},
 #  "meshtastic":{"on":true,"receive_only":false,"daemon":"active","persistent":true},
-#  "ap":{"on":true,"rf_blocked":false,"hostapd":"active","persistent":false}}
+#  "ap":{"on":true,"rf_blocked":false,"hostapd":"active","persistent":false},
+#  "eth0_dhcp":{"on":false,"persistent":true}}
 ```
 
 ### `GET /api/v1/update/check`
