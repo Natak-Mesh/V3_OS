@@ -158,6 +158,16 @@ with eth0 down still have DNS — per-link DNS on DORMANT wlan1 is ignored;
 requests over eth0 need HTTP Basic auth, trusted nets (mesh, br-lan, Tailscale,
 localhost) don't.
 
+**Captive portal** (`ap.portal`, default on): nucleus-dns answers Android's
+connectivity-check host with a non-private placeholder (192.0.2.1); the firewall
+DNATs br-lan HTTP to it onto nginx's portal port (8081), which 302-redirects to
+`/portal`. Android shows "Sign in to network" and opens the landing page
+(`web/portal.html`): **Go to Nucleus UI** / **Go to web browser**. Inside
+Android's built-in sign-in WebView (no mic) the buttons use a non-http link, so
+Android offers "Continue anyway via browser" and the page reopens in the normal
+browser. The WebView first records the tapped button (`portal.py`, in memory,
+keyed by client IP); the reopened page takes it and goes straight to the target.
+
 ### Hard-won lessons (ported from Nucleus_OS — keep them)
 
 - **No-echo multicast routing.** smcroute forwards only to the *other*

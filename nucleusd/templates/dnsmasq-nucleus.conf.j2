@@ -10,3 +10,10 @@ no-resolv
 no-hosts
 server={{ br_lan_dns }}
 host-record={{ local_names | join(",") }},{{ br_lan_ip }}
+{% if ap_portal %}
+# Captive portal: Android's connectivity-check host resolves to a non-private
+# placeholder the firewall redirects to nginx, so phones open the landing page.
+{% for host in portal_probe_hosts %}
+address=/{{ host }}/{{ portal_probe_ip }}
+{% endfor %}
+{% endif %}

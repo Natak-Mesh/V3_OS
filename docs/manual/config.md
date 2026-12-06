@@ -55,6 +55,7 @@ Header: derived AP SSID.
 | Channel (5GHz) | 1–165. |
 | Password (min 8) | AP password. |
 | SSID override | Optional. |
+| `ap.portal` (config.yaml) | Captive portal, default on. Android phones joining the AP get a "Sign in to network" prompt that opens a landing page with **Go to Nucleus UI** and **Go to web browser**. In Android's built-in sign-in window both buttons first offer **Continue anyway via browser**, then go straight to the chosen page in the normal browser (microphone works there). |
 
 ## br-lan
 

@@ -40,6 +40,7 @@ ap:
   channel: 36        # 5 GHz
   password: "52235223"
   # name:            # optional SSID override; default '<id:04d>-nucleus-ap'
+  portal: true       # captive portal: Android phones joining the AP get the landing page
 
 eth0:
   mode: wan          # wan = DHCP client / internet gateway; lan = serve DHCP

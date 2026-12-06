@@ -175,6 +175,18 @@ HALOW_IFACE = "halow0"
 # TTL bump and are accepted on eth0. Single source for the firewall template.
 ATAK_MCAST_DSTS: tuple[str, ...] = ("239.2.3.1", "224.10.10.1", "239.255.255.0/24")
 
+# Captive portal (ap.portal). Android's connectivity check fetches
+# http://connectivitycheck.gstatic.com/generate_204 (AOSP NetworkStack default)
+# and opens its sign-in window on any 200-399 answer except 204. nucleus-dns
+# answers that host with PORTAL_PROBE_IP; the firewall DNATs br-lan HTTP to that
+# address onto nginx's PORTAL_PORT, which redirects to the landing page. The
+# address must NOT be private (10/8, 172.16/12, 192.168/16, link-local): some
+# Android builds treat a private answer as "no internet" and skip the portal.
+# 192.0.2.1 is TEST-NET-1 (RFC 5737), never routed on the internet.
+PORTAL_PROBE_HOSTS: tuple[str, ...] = ("connectivitycheck.gstatic.com",)
+PORTAL_PROBE_IP = "192.0.2.1"
+PORTAL_PORT = 8081
+
 # US S1G channel table — single source of truth, transcribed from the Morse
 # driver's dot11ah/s1g_channels_rules.c (us_s1g_channels[]). Keyed by channel
 # bandwidth in MHz; each value is the tuple of valid S1G channel numbers at that
@@ -334,6 +346,10 @@ class ApConfig(BaseModel):
     channel: int = Field(36, description="5 GHz channel.")
     password: str = Field(..., min_length=8)
     name: Optional[str] = Field(None, description="SSID; defaults to '<id:04d>-nucleus-ap'.")
+    portal: bool = Field(
+        True,
+        description="Captive portal: phones joining the AP get the Nucleus landing page.",
+    )
 
 
 Eth0McastMode = Literal["off", "br_lan", "mesh_relay"]
@@ -1259,6 +1275,11 @@ class NucleusConfig(BaseModel):
             "ap_name": self.ap_name,
             "ap_channel": self.ap.channel,
             "ap_password": self.ap.password,
+            # --- Captive portal (AP clients) ---
+            "ap_portal": self.ap.portal,
+            "portal_probe_ip": PORTAL_PROBE_IP,
+            "portal_probe_hosts": list(PORTAL_PROBE_HOSTS),
+            "portal_port": PORTAL_PORT,
             "eth0_mode": self.eth0.mode,
             "eth0_static_ip": self.eth0_lan_ip,
             "eth0_dhcp_offset": self.eth0.dhcp_pool_offset,
