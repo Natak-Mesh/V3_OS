@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Nucleus</title>
+  <!-- Captive-portal landing page (ap.portal). Android opens it in its sign-in
+       window when a phone joins the AP. -->
+  <script>
+    try {
+      var t = localStorage.getItem("nucleus-theme");
+      if (t && t !== "classic") document.documentElement.setAttribute("data-theme", t);
+    } catch (e) {}
+  </script>
+  <link rel="stylesheet" href="cli.css">
+  <style>
+    body { margin: 0; padding: 24px; background: var(--bg-primary); color: var(--text-primary);
+           font-family: var(--font); }
+    main { max-width: 480px; margin: 0 auto; }
+    h1 { color: var(--accent); font-size: 1.4em; }
+    p { line-height: 1.4; }
+    a.btn { display: block; margin: 16px 0; padding: 16px; text-align: center;
+            text-decoration: none; font-weight: bold; border: 1px solid var(--accent); }
+    a.primary { background: var(--accent); color: var(--on-accent); }
+    a.secondary { color: var(--accent); }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Nucleus</h1>
+  <p id="portal-text">You are connected to a Nucleus node.</p>
+  <a class="btn primary" id="go-ui" href="/">Go to Nucleus UI</a>
+  <a class="btn secondary" id="go-web" href="https://www.google.com/">Go to web browser</a>
+  <p id="portal-hint" hidden>Android will offer <b>Continue anyway via browser</b>.
+     Tap it, then choose again.</p>
+</main>
+<script>
+  var TARGETS = { ui: "/", web: "https://www.google.com/" };
+  // Android's built-in sign-in window is a WebView (user agent carries "; wv)").
+  // It cannot use the microphone and keeps every http(s) link inside itself.
+  // A non-http link makes Android show its own page with "Continue anyway via
+  // browser", which reopens THIS page (not the button's target) in the normal
+  // browser. So the WebView records the tapped button on the node first, and
+  // the normal browser below takes it and goes straight to the target.
+  if (/; wv\)/.test(navigator.userAgent)) {
+    document.getElementById("portal-hint").hidden = false;
+    ["ui", "web"].forEach(function (target) {
+      document.getElementById(target === "ui" ? "go-ui" : "go-web")
+        .addEventListener("click", function (e) {
+          e.preventDefault();
+          fetch("/api/v1/portal/choice", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ target: target }),
+          }).catch(function () {}).then(function () {
+            location.href = "nucleus-portal:open-browser";
+          });
+        });
+    });
+  } else {
+    fetch("/api/v1/portal/choice/take", { method: "POST" })
+      .then(function (r) { return r.json(); })
+      .then(function (d) { if (d && TARGETS[d.target]) location.replace(TARGETS[d.target]); })
+      .catch(function () {});
+  }
+</script>
+</body>
+</html>

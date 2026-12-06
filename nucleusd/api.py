@@ -289,6 +289,33 @@ def post_power_poweroff() -> dict:
     return powermod.poweroff()
 
 
+class _PortalChoiceBody(BaseModel):
+    target: str
+
+
+def _client_ip(request: Request) -> str:
+    # nginx sets X-Real-IP to the phone's address; uvicorn only sees 127.0.0.1.
+    return request.headers.get("x-real-ip") or (request.client.host if request.client else "")
+
+
+@app.post("/api/v1/portal/choice")
+def post_portal_choice(body: _PortalChoiceBody, request: Request) -> dict:
+    """Record the landing-page button tapped in Android's sign-in window."""
+    from . import portal as portalmod
+    try:
+        portalmod.set_choice(_client_ip(request), body.target)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return {"ok": True}
+
+
+@app.post("/api/v1/portal/choice/take")
+def post_portal_choice_take(request: Request) -> dict:
+    """Return and clear this phone's pending choice (single use)."""
+    from . import portal as portalmod
+    return {"target": portalmod.take_choice(_client_ip(request))}
+
+
 class _ApBody(BaseModel):
     on: bool
 
@@ -317,5 +344,11 @@ if WEB_DIR.exists():
     @app.get("/voice")
     def voice_page() -> FileResponse:
         return FileResponse(str(WEB_DIR / "voice.html"))
+
+    # Captive-portal landing page (ap.portal): nginx's portal port redirects
+    # Android's connectivity check here.
+    @app.get("/portal")
+    def portal_page() -> FileResponse:
+        return FileResponse(str(WEB_DIR / "portal.html"))
 
     app.mount("/", StaticFiles(directory=str(WEB_DIR)), name="web")

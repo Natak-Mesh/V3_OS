@@ -14,6 +14,18 @@
 # Rate-limit zone for web-UI logins (shared across both server blocks). Declared
 # here at http context — this file is included inside nginx's http {} block.
 limit_req_zone $binary_remote_addr zone=nucleus_login:1m rate=10r/s;
+{% if ap_portal %}
+
+# Captive portal: the firewall DNATs AP clients' connectivity check here.
+# Android treats a 302 as a portal and opens the Location in its sign-in window.
+server {
+    listen {{ portal_port }};
+    server_name _;
+    location / {
+        return 302 http://{{ br_lan_ip }}/portal;
+    }
+}
+{% endif %}
 
 server {
     listen 80 default_server;

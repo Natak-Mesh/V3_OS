@@ -56,6 +56,23 @@ table ip nucleus_mcast {
 EOF
 {% endif %}
 
+# --- Captive portal (nftables) ----------------------------------------------
+# AP clients' HTTP to the portal placeholder (nucleus-dns answers Android's
+# connectivity check with it) goes to nginx's portal port, which redirects to
+# the landing page. br-lan holds only the AP (wlan0); eth0 is not bridged.
+# Own table, rebuilt every run so ap.portal on/off takes effect.
+nft delete table ip nucleus_portal 2>/dev/null || true
+{% if ap_portal %}
+nft -f - <<'EOF' || echo "nucleus-firewall: WARNING: captive portal rules failed to load" >&2
+table ip nucleus_portal {
+    chain prerouting {
+        type nat hook prerouting priority -100; policy accept;
+        iifname "br-lan" ip daddr {{ portal_probe_ip }} tcp dport 80 dnat to {{ br_lan_ip }}:{{ portal_port }} comment "nucleus_portal"
+    }
+}
+EOF
+{% endif %}
+
 # --- Host firewall (UFW) ----------------------------------------------------
 {% if firewall_enabled %}
 # config.yaml is the single source of truth: reset first so the live ruleset is

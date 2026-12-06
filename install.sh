@@ -95,6 +95,9 @@ echo "==> python venv at $VENV"
 mkdir -p "$OPT/bin"
 python3 -m venv "$VENV"
 "$VENV/bin/pip" install -q --upgrade pip
+# pip reuses a stale $REPO/build/ (setuptools build dir), which re-installs
+# modules already deleted from the repo. Always build from a clean tree.
+rm -rf "$REPO/build"
 "$VENV/bin/pip" install -q "$REPO"
 
 echo "==> operator manual (web UI help) -> $OPT/manual"
