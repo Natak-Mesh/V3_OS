@@ -88,7 +88,7 @@ Everything flows one direction, from one file:
 | `power.py` | Imperative node power control (reboot / power off) via `systemctl`; the router/API only relays to it. |
 | `meshtastic/lora_freq.py` | Pure LoRa frequency math — region/preset/channel → slot + band edges (MHz); drives the radio-config page's frequency readout. |
 | `templates/` | Jinja2 templates, named after their destination. |
-| `web/` | Static UI (`index.html`, `cli.js`/`cli.css` shell, `voice.html`); talks only to `/api/v1/...`. The Reticulum pages (contacts landing, conversation, contact, network, node status) are in `app.js`. Selectable display theme (classic / htop / day / dark / night) with bundled Terminus and Atkinson Hyperlegible Mono fonts. Each page's `help` key names its manual page for the `?` help panel. |
+| `web/` | Static UI (`index.html`, `cli.js`/`cli.css` shell, `voice.html`); talks only to `/api/v1/...`. The Reticulum pages (contacts landing, conversation, contact, add contact, my address & announce, radios & status) are in `app.js`. Selectable display theme (classic / htop / day / dark / night) with bundled Terminus and Atkinson Hyperlegible Mono fonts. Each page's `help` key names its manual page for the `?` help panel. |
 | `mesh_peers.py` | Shared mesh-neighbour discovery helper: Babel neighbours (monitor on `[::1]:33123`) → per-node HTTP pulls. Used to fetch peers' contact cards for one-tap add. |
 
 Routers are thin HTTP layers: logic stays in the module/daemon they wrap.
@@ -125,6 +125,7 @@ Bring-up is split between **declarative** (systemd-networkd) and **imperative**
    - eth0 WAN NAT masquerade (WAN mode; Nucleus nets + multicast exempt),
    - ATAK multicast-TTL bump (nftables, `ip nucleus_mcast`): br-lan ingress, and
      eth0 ingress (TTL=1 only) when `eth0.mcast_mode` is not `off`,
+   - mesh relay duplicate filter (nftables, `ip nucleus_relay`),
    - UFW rebuilt every run (`ufw --force reset`, then rules from config;
      `firewall.enabled: false` disables it). Includes the eth0 Reticulum UDP
      ports for wired peering; TAK/OpenTAKServer/MediaMTX ports on eth0 are opened
@@ -134,7 +135,9 @@ Bring-up is split between **declarative** (systemd-networkd) and **imperative**
    wlan1, halow0, and eth0 (`eth0.babel`, default off, wired cost — hard-line
    node links).
 5. **smcroute** — ATAK multicast between `br-lan` and each of `wlan1`,
-   `halow0`, `eth0` (`eth0.mcast_mode: br_lan`; default `off`). Never
+   `halow0`, `eth0` (`eth0.mcast_mode: br_lan`; default `off`), plus the mesh
+   relay: ATAK, PTT voice and messaging groups re-sent on the mesh radio they
+   arrived on, so they hop past direct neighbours. Never
    wlan1↔halow0. eth0↔wlan1/halow0 only with `eth0.mcast_mode: mesh_relay`
    (opt-in, one node per eth0 segment, other wired nodes RF-silent; the CoT
    bridge then also sends to LoRa from `eth0.mcast_source_node_ids`' br-lan
@@ -170,11 +173,13 @@ keyed by client IP); the reopened page takes it and goes straight to the target.
 
 ### Hard-won lessons (ported from Nucleus_OS — keep them)
 
-- **No-echo multicast routing.** smcroute forwards only to the *other*
-  interface. Echoing back minted new packets that bypassed 802.11s dedup →
-  exponential amplification at 3+ nodes.
-- **802.11s does multi-hop multicast natively** (RMC dedup), so `mesh_ttl` is
-  the hop limit. Kernel default 31 is far too high; we use 8.
+- **`mesh_fwding=0` also stops 802.11s relaying multicast**, not just HWMP
+  unicast. Multi-hop multicast is therefore smcroute's job: it re-sends each
+  group out the mesh radio it arrived on. IP TTL is the hop limit.
+- **Never relay without the duplicate filter.** Each re-send is a new 802.11s
+  frame, so 802.11s dedup misses it and copies multiply at 3+ nodes. The
+  nftables table `ip nucleus_relay` makes each node relay a packet once. Every
+  relayed group must be in it, and it must load before smcroute starts.
 - **Multicast TTL bump on br-lan ingress.** ATAK sends TTL=1; nftables raises it
   to `mesh.mcast_ttl` on br-lan ingress so it can be forwarded. On eth0 ingress
   only TTL=1 packets are raised (an EUD on the wire); traffic already forwarded

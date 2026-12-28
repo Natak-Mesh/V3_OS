@@ -175,6 +175,9 @@ HALOW_IFACE = "halow0"
 # TTL bump and are accepted on eth0. Single source for the firewall template.
 ATAK_MCAST_DSTS: tuple[str, ...] = ("239.2.3.1", "224.10.10.1", "239.255.255.0/24")
 
+# Mesh PTT voice groups: 239.10.10.<channel> (voice/daemon.py MCAST_BASE).
+VOICE_MCAST_NET = "239.10.10.0/24"
+
 # Captive portal (ap.portal). Android's connectivity check fetches
 # http://connectivitycheck.gstatic.com/generate_204 (AOSP NetworkStack default)
 # and opens its sign-in window on any 200-399 answer except 204. nucleus-dns
@@ -1107,6 +1110,19 @@ class NucleusConfig(BaseModel):
         return rules
 
     @property
+    def app_mcast_dsts(self) -> list[str]:
+        """Nucleus app multicast (PTT voice, WiFi messaging) relayed over the mesh.
+
+        Unlike the ATAK groups these start and end on the nodes themselves, so
+        they are relayed mesh -> mesh only, never bridged to br-lan. The default
+        messaging group already falls inside the voice net.
+        """
+        group = self.messaging.wifi_group
+        if ipaddress.ip_address(group) in ipaddress.ip_network(VOICE_MCAST_NET):
+            return [VOICE_MCAST_NET]
+        return [VOICE_MCAST_NET, group]
+
+    @property
     def mesh_ipv6_ll(self) -> str:
         return _ll_from_seed(f"{self.node.hostname}-mesh")
 
@@ -1294,6 +1310,9 @@ class NucleusConfig(BaseModel):
             "mcast_ttl_ingress": self.mcast_ttl_ingress,
             "atak_mcast_dsts": list(ATAK_MCAST_DSTS),
             "atak_mcast_dsts_nft": ", ".join(ATAK_MCAST_DSTS),
+            "mesh_ifaces": self.mesh_ifaces,
+            "app_mcast_dsts": self.app_mcast_dsts,
+            "mesh_relay_dsts_nft": ", ".join([*ATAK_MCAST_DSTS, *self.app_mcast_dsts]),
             "nat_exempt_dsts_nft": ", ".join(self.nat_exempt_dsts),
             "mesh_enabled": self.meshtastic.enabled,
             "mesh_region": self.meshtastic.region,

@@ -309,9 +309,10 @@ async def messages_ws(ws: WebSocket) -> None:
 
     Bridges the daemon's UDP push (see MessagingService._notify) to a browser
     WebSocket. We bind a UDP socket, subscribe to the daemon, forward its
-    ``{"event":"message",...}`` datagrams, and re-subscribe periodically so the
-    daemon keeps us in its subscriber set. On connect we also send the current
-    history so the client can render immediately without a separate poll.
+    ``{"event":"message",...}`` (broadcast) and ``{"event":"rns_message",...}``
+    (Reticulum DM) datagrams, and re-subscribe periodically so the daemon
+    keeps us in its subscriber set. On connect we also send the current history
+    so the client can render immediately without a separate poll.
     """
     await ws.accept()
     loop = asyncio.get_event_loop()
@@ -350,7 +351,7 @@ async def messages_ws(ws: WebSocket) -> None:
                 obj = json.loads(data.decode("utf-8"))
             except Exception:
                 continue
-            if obj.get("event") == "message":
+            if obj.get("event") in ("message", "rns_message"):
                 await ws.send_text(json.dumps(obj))
     except WebSocketDisconnect:
         pass

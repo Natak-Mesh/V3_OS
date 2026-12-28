@@ -15,7 +15,7 @@ LoRa (portnum 1)┘         ▲
 
 - **WiFi** — UDP multicast on the wlan1 802.11s mesh and, when enabled and
   available, the halow0 mesh (default `239.10.10.60:17020`). Fast, free,
-  multi-hop at L2. Wire frame is a tiny JSON line `{sender,text,ts}`; only
+  multi-hop via the smcroute mesh relay. Wire frame is a tiny JSON line `{sender,text,ts}`; only
   Nucleus nodes speak it.
 - **LoRa** — **standard Meshtastic `TEXT_MESSAGE_APP` (portnum 1)** on the
   primary channel, relayed through the CoT bridge (which owns the radio). Because

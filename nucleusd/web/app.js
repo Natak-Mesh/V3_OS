@@ -186,7 +186,7 @@ let HL = null;
 let HL_REF_OPEN = false;
 window.__halowRefToggle = (open) => { HL_REF_OPEN = !!open; };
 // Working copy of the RNode LoRa radio settings (reticulum.rnode_*), edited on
-// the RETICULUM > INTERFACES > CONFIGURE RNODE page.
+// the RETICULUM > RADIOS & STATUS > CONFIGURE RNODE page.
 let RN = null;
 // JSON schema of ReticulumConfig (field bounds/enums/descriptions), fetched from
 // /api/v1/config/schema so the RNode page reads its limits from the one contract
@@ -204,7 +204,7 @@ let MSG_WS_POLL = false;   // true once WS failed and we fell back to polling
 
 // Reticulum/LXMF direct-message state.
 // DMs are per-peer, keyed by the peer's lxmf.delivery hash.
-let RNS_DRAFT = "";
+let RNS_DRAFTS = {};       // peer hash -> unsent text (one draft per conversation)
 let RNS_ADD_HASH = "";     // draft: lxmf.delivery address to add a contact by
 let RNS_ADD_NAME = "";     // draft: optional nickname for the add-by-hash above
 let RNS_CACHE = {};        // peer hash -> ordered (oldest→newest) message list
@@ -253,6 +253,12 @@ function rnsPathStr(pr, peer) {
   }
   const seen = RNS_PATH_SEEN[peer];
   return seen ? `no path · req ${ago(seen)} ago` : "no path";
+}
+// Can this contact be messaged now? A send needs its key and a path in rnsd's
+// table. Read-only. `c` may be missing (contact list unavailable): path only.
+function rnsReach(c, pr) {
+  if (c && !c.pubkey) return "no key";
+  return (pr && pr.ok && pr.d.path && pr.d.path.known) ? "reachable" : "no path";
 }
 // Merge a DM into the per-peer cache (by peer+ts+direction; no server id).
 function rnsUpsert(m) {
@@ -1041,12 +1047,11 @@ const PAGES = {
     },
   },
 
-  // Reticulum landing page (NomadNet-style): who I am (name + address, with
-  // rename + announce), then my SAVED contacts — newest conversation first, each
-  // with a new-message marker, path state and an inline
-  // REQ PATH. Heard announces are NOT listed here (an internet-connected rnsd
-  // could flood them); they live on the Network page. rnsd status + interfaces
-  // are on the Node page.
+  // Reticulum landing page: my SAVED contacts, newest conversation first, each
+  // with a new-message marker, whether it can be messaged, and the last message.
+  // Everything else is one link away: Add Contact (which also lists heard
+  // announces, so a busy network can't flood this page), My Address & Announce,
+  // Radios & Status.
   reticulum: {
     title: "Reticulum",
     help: "reticulum",
@@ -1068,27 +1073,8 @@ const PAGES = {
           `<div class="off">Reticulum messaging is disabled</div>` +
           `<div class="hint" style="padding-left:0">Enable messaging.rns.enabled ` +
           `in the config, then apply.</div></div>` });
-        items.push({ type: "nav", label: "» NODE STATUS & INTERFACES", to: "rns_node" });
+        items.push({ type: "nav", label: "» RADIOS & STATUS", to: "rns_node" });
         return { items };
-      }
-
-      // ── me ───────────────────────────────────────────────────
-      const me = m.name || "—";
-      items.push({ type: "button", label: `me: ${me}  ·  rename`,
-        onEnter: (S) => rnsSetMyName(S, me),
-        action: { label: "announce", onRun: rnsAnnounce } });
-      items.push({ type: "content", html: `<div class="content">` +
-        `<div class="hint" style="padding-left:0;word-break:break-all">` +
-        (m.address ? `address <b>${esc(m.address)}</b>` : `address not ready — lane starting`) +
-        ` · announce ${esc(m.announce_mode || "auto")}</div></div>` });
-      // Radios in access_point mode never carry automatic announces; these are
-      // the only way ours goes out on them. Shown only when configured in rnsd.
-      const cfgIfaces = rnsdUp ? (rs.d.interfaces || []).map((i) => i.short_name) : [];
-      for (const [key, name, label] of RNS_ANNOUNCE_RADIOS) {
-        if (cfgIfaces.includes(name)) {
-          items.push({ type: "button", label: `» ANNOUNCE OVER ${label}`,
-            onEnter: (S) => rnsAnnounceOn(S, key, label) });
-        }
       }
 
       // ── contacts ─────────────────────────────────────────────
@@ -1103,9 +1089,9 @@ const PAGES = {
       contacts.sort((a, b) => act(b) - act(a));
       items.push({ type: "content", html: `<div class="content">` +
         `<div class="page-title" style="padding-left:0">Contacts</div>` +
-        (contacts.length ? "" : `<div class="off">no contacts yet — use Add contact below</div>`) +
+        (contacts.length ? "" : `<div class="off">no contacts yet — use ADD CONTACT below</div>`) +
         `</div>` });
-      // Path reads are parallel and emit no RNS traffic; only REQ PATH transmits.
+      // Path reads are parallel and emit no RNS traffic.
       const paths = await Promise.all(contacts.map((c) =>
         jget("/api/v1/messaging/rns/contacts/" + encodeURIComponent(c.lxmf_hash) + "/path")));
       const read = rnsReadMap();
@@ -1113,22 +1099,20 @@ const PAGES = {
         const who = rnsName(c);
         const l = latest[c.lxmf_hash];
         const unread = l && l.direction === "in" && l.ts > (read[c.lxmf_hash] || 0);
-        const pstr = c.pubkey ? rnsPathStr(paths[i], c.lxmf_hash) : "no key yet";
+        const last = l ? `  ·  ${l.direction === "out" ? "me: " : ""}` +
+          `${(l.text || "").slice(0, 30)} (${ago(l.ts)})` : "";
         items.push({
           type: "nav",
-          label: `${unread ? "● " : ""}${who}  ·  ${pstr}`,
+          label: `${unread ? "● " : ""}${who}  ·  ${rnsReach(c, paths[i])}${last}`,
           to: "rns_chat",
           onEnter: (S) => S.go("rns_chat", { hash: c.lxmf_hash, host: who }),
-          action: { label: "req path", onRun: (S) => rnsRequestPath(S, c.lxmf_hash) },
         });
       });
 
       // ── elsewhere ────────────────────────────────────────────
-      const hr = await jget("/api/v1/messaging/rns/heard");
-      const hn = (hr.ok && hr.d.heard) ? hr.d.heard.length : 0;
       items.push({ type: "nav", label: "» ADD CONTACT", to: "rns_add" });
-      items.push({ type: "nav", label: `» NETWORK (${hn} heard)`, to: "rns_heard" });
-      items.push({ type: "nav", label: "» NODE STATUS & INTERFACES", to: "rns_node" });
+      items.push({ type: "nav", label: "» MY ADDRESS & ANNOUNCE", to: "rns_me" });
+      items.push({ type: "nav", label: "» RADIOS & STATUS", to: "rns_node" });
       return { items };
     },
   },
@@ -1137,7 +1121,7 @@ const PAGES = {
   // client counts, and the radio config pages. Data from the shared-instance
   // control socket via /api/v1/reticulum.
   rns_node: {
-    title: "Reticulum Node",
+    title: "Radios & Status",
     help: "reticulum",
     dynamic: 5000,
     async build() {
@@ -1148,10 +1132,10 @@ const PAGES = {
           `<div class="off">rnsd is not running — no Reticulum status available</div></div>` });
       } else {
         const t = s.transport || {};
-        // Hide the internal Shared Instance row.
-        // Hide the Nucleus Control plugin too (not a link).
+        // Hide the internal Shared Instance (its short_name is just
+        // "Reticulum") and the Nucleus Control plugin: neither is a link.
         const ifaces = (s.interfaces || []).filter((i) =>
-          !(i.short_name || i.name || "").startsWith("Shared Instance") &&
+          !(i.name || "").startsWith("Shared Instance[") &&
           !(i.name || "").startsWith("NucleusCtlInterface["));
         let h = `<div class="content">` +
           `<div class="kv"><span>rnsd <b class="ok">up</b></span>` +
@@ -1954,39 +1938,47 @@ const PAGES = {
     },
   },
 
-  // Network (NomadNet-style): lxmf.delivery announces this node has heard
-  // on-air (in-memory, cleared on daemon restart). Kept off the landing page so
-  // a busy/internet-connected network can't flood the contact list. Each row
-  // can be added to contacts or ignored; neither transmits anything.
-  rns_heard: {
-    title: "Network",
+  // My Address & Announce: this node's name (rename), the address to hand out,
+  // and every way to announce it.
+  rns_me: {
+    title: "My Address & Announce",
     help: "reticulum",
     dynamic: 5000,
     async build() {
+      const [rs, ms] = await Promise.all([
+        jget("/api/v1/reticulum/status"), jget("/api/v1/messaging/rns/status")]);
+      const m = ms.ok ? ms.d : {};
+      if (!m.enabled) return { items: [{ type: "content", html: `<div class="content">` +
+        `<div class="off">Reticulum messaging is disabled</div></div>` }] };
+      const me = m.name || "—";
       const items = [];
-      const r = await jget("/api/v1/messaging/rns/heard");
-      const heard = (r.ok && r.d.heard) ? r.d.heard : [];
+      items.push({ type: "button", label: `name: ${me}  ·  rename`,
+        onEnter: (S) => rnsSetMyName(S, me) });
       items.push({ type: "content", html: `<div class="content">` +
-        `<div class="hint" style="padding-left:0">LXMF announces heard on-air, newest first. ` +
-        `Not saved — cleared when the daemon restarts. Tap to add as a contact.</div>` +
-        (heard.length ? "" : `<div class="off">nothing heard yet</div>`) + `</div>` });
-      heard.sort((a, b) => (b.last_heard || 0) - (a.last_heard || 0));
-      heard.forEach((h) => {
-        const who = (h.announced_name || "").trim() || (h.lxmf_hash || "").slice(0, 10);
-        const key = h.pubkey ? "" : " · no key";
-        items.push({ type: "button",
-          label: `+ ${who}  ·  ${(h.lxmf_hash || "").slice(0, 10)}${key}  ·  ` +
-            `${h.count || 1}×, ${ago(h.last_heard)} ago`,
-          onEnter: (S) => rnsHeardAdd(S, h.lxmf_hash, who),
-          action: { label: "ignore", onRun: (S) => rnsHeardDelete(S, h.lxmf_hash, who) } });
-      });
+        `<div style="word-break:break-all">` +
+        (m.address ? `address <b>${esc(m.address)}</b>` : `address not ready — lane starting`) + `</div>` +
+        `<div class="hint" style="padding-left:0">Give this address to others so they can message you. ` +
+        (m.announce_mode === "manual" ? `Announces are manual: sent only when you press a button below.`
+          : `Announced automatically, but never over the RNode or modem73 radios.`) +
+        `</div></div>` });
+      items.push({ type: "button", label: "» ANNOUNCE (mesh, eth0, LAN)", onEnter: rnsAnnounce });
+      // Radios in access_point mode never carry automatic announces; these are
+      // the only way ours goes out on them. Shown only when configured in rnsd.
+      const ifaces = (rs.ok && rs.d.running) ? (rs.d.interfaces || []) : [];
+      for (const [key, name, label] of RNS_ANNOUNCE_RADIOS) {
+        const i = ifaces.find((x) => x.short_name === name);
+        if (i) items.push({ type: "button",
+          label: `» ANNOUNCE OVER ${label}${i.up ? "" : "  ·  radio down"}`,
+          onEnter: (S) => rnsAnnounceOn(S, key, label) });
+      }
       return { items };
     },
   },
 
-  // Add Contact: by lxmf.delivery destination hash (the standard address any
-  // LXMF client shows) + optional nickname, or one-tap from Nucleus nodes found
-  // on the WiFi mesh. My own address is on the Reticulum landing page.
+  // Add Contact, all three ways on one page: by lxmf.delivery address, one-tap
+  // from Nucleus nodes on the WiFi mesh, or from announces heard on-air
+  // (in-memory, cleared on daemon restart). None of them transmits on RNS. Not
+  // dynamic: rows must not move under the cursor, and each build polls peers.
   rns_add: {
     title: "Add Contact",
     help: "reticulum",
@@ -2004,7 +1996,7 @@ const PAGES = {
         `<div class="page-title" style="padding-left:0">By address</div>` +
         `<div class="hint" style="padding-left:0">Their lxmf.delivery address (32 hex) from ` +
         `Sideband, MeshChat, NomadNet or another node. Saved with no key yet — ` +
-        `<b>req path</b> fetches it. Nothing is sent.</div></div>` });
+        `request a path from its chat to fetch it. Nothing is sent.</div></div>` });
       items.push({ type: "ftext", label: "Address", value: RNS_ADD_HASH, max: 64,
         onChange: (v) => RNS_ADD_HASH = v });
       items.push({ type: "ftext", label: "Nickname", value: RNS_ADD_NAME, max: 40,
@@ -2012,8 +2004,9 @@ const PAGES = {
       items.push({ type: "button", label: "» Add contact", onEnter: rnsAddHash });
 
       // ── Nucleus nodes on the WiFi mesh (pull their cards) ────
-      const [r, mp] = await Promise.all([
-        jget("/api/v1/messaging/rns/contacts"), jget("/api/v1/messaging/rns/mesh-peers")]);
+      const [r, mp, hr] = await Promise.all([
+        jget("/api/v1/messaging/rns/contacts"), jget("/api/v1/messaging/rns/mesh-peers"),
+        jget("/api/v1/messaging/rns/heard")]);
       const contacts = (r.ok && r.d.contacts) ? r.d.contacts : [];
       const mesh = (mp.ok && mp.d.peers) ? mp.d.peers : [];
       const known = new Set(contacts.map((c) => c.lxmf_hash));
@@ -2026,13 +2019,31 @@ const PAGES = {
         items.push({ type: "button", label: `+ ${who} (${p.ip})`,
           onEnter: (S) => rnsAddMesh(S, p.card) });
       });
+
+      // ── announces heard on-air, not already listed above ─────
+      const onMesh = new Set(addable.map((p) => p.card.lxmf_hash));
+      const heard = ((hr.ok && hr.d.heard) || []).filter((x) =>
+        !known.has(x.lxmf_hash) && !onMesh.has(x.lxmf_hash));
+      heard.sort((a, b) => (b.last_heard || 0) - (a.last_heard || 0));
+      items.push({ type: "content", html: `<div class="content">` +
+        `<div class="page-title" style="padding-left:0">Heard announcing</div>` +
+        (heard.length ? "" : `<div class="off">no new announces heard</div>`) + `</div>` });
+      heard.forEach((x) => {
+        const who = (x.announced_name || "").trim() || (x.lxmf_hash || "").slice(0, 10);
+        items.push({ type: "button",
+          label: `+ ${who}  ·  ${(x.lxmf_hash || "").slice(0, 10)}${x.pubkey ? "" : " · no key"}` +
+            `  ·  ${ago(x.last_heard)} ago`,
+          onEnter: (S) => rnsHeardAdd(S, x.lxmf_hash, who),
+          action: { label: "ignore", onRun: (S) => rnsHeardDelete(S, x.lxmf_hash, who) } });
+      });
+      items.push({ type: "button", label: "» REFRESH", onEnter: (S) => S.reload() });
       return { items };
     },
   },
 
   // Reticulum/LXMF conversation. params: {hash, host}. The log, then a contact
-  // bar (name · path · REQ PATH) pinned just above the compose box; tapping the
-  // bar opens the contact page (rename / remove / full address). Opening the
+  // bar pinned just above the compose box; tapping it opens the contact page.
+  // REQ PATH is offered only when the contact can't be messaged yet. Opening the
   // conversation marks it read.
   rns_chat: {
     title: "DM",
@@ -2050,9 +2061,13 @@ const PAGES = {
           `<div class="warn">no peer selected</div></div>` });
         return { items };
       }
-      const [r, pr] = await Promise.all([
+      const [r, pr, cr] = await Promise.all([
         jget("/api/v1/messaging/rns/messages?peer=" + encodeURIComponent(peer)),
-        jget("/api/v1/messaging/rns/contacts/" + encodeURIComponent(peer) + "/path")]);
+        jget("/api/v1/messaging/rns/contacts/" + encodeURIComponent(peer) + "/path"),
+        jget("/api/v1/messaging/rns/contacts")]);
+      // Current name from the contact list, so a rename shows on the way back.
+      const c = ((cr.ok && cr.d.contacts) || []).find((x) => x.lxmf_hash === peer);
+      const who = c ? rnsName(c) : (p.host || peer.slice(0, 10));
       if (r.ok) (r.d.messages || []).forEach(rnsUpsert);
       const list = RNS_CACHE[peer] || [];
       if (list.length) rnsMarkRead(peer, list[list.length - 1].ts);
@@ -2064,31 +2079,34 @@ const PAGES = {
         list.slice(-100).forEach((m) => {
           const mine = m.direction === "out";
           h += `<tr><td>${ago(m.ts)}</td>` +
-            `<td class="${mine ? "ok" : ""}">${mine ? "me" : esc(p.host || "peer")}</td>` +
+            `<td class="${mine ? "ok" : ""}">${mine ? "me" : esc(who)}</td>` +
             `<td>${esc(m.text)}</td><td>${esc(m.state || "")}</td></tr>`;
         });
         h += `</table>`;
       }
       h += `</div>`;
       items.push({ type: "content", html: h });
-      if (list.length) items.push({ type: "button", label: "» Clear chat log",
-        onEnter: (S) => rnsClearChat(S, peer, p.host) });
-      items.push({ type: "nav",
-        label: `${p.host || peer.slice(0, 10)}  ·  ${rnsPathStr(pr, peer)}  ·  contact »`,
-        to: "rns_contact",
-        onEnter: (S) => S.go("rns_contact", { hash: peer }),
-        action: { label: "req path", onRun: (S) => rnsRequestPath(S, peer) } });
-      items.push({ type: "compose", key: "rns_text", value: RNS_DRAFT, max: 200,
+      const reach = rnsReach(c, pr);
+      const bar = { type: "nav", to: "rns_contact",
+        label: `${who}  ·  ${reach}  ·  contact »`,
+        onEnter: (S) => S.go("rns_contact", { hash: peer }) };
+      if (reach !== "reachable") {
+        const seen = RNS_PATH_SEEN[peer];
+        if (seen) bar.label = `${who}  ·  ${reach}, asked ${ago(seen)} ago  ·  contact »`;
+        bar.action = { label: "req path", onRun: (S) => rnsRequestPath(S, peer) };
+      }
+      items.push(bar);
+      items.push({ type: "compose", key: "rns_text", value: RNS_DRAFTS[peer] || "", max: 200,
         placeholder: "Type a message",
-        sendLabel: "Send", onChange: (v) => RNS_DRAFT = v,
+        sendLabel: "Send", onChange: (v) => RNS_DRAFTS[peer] = v,
         onSubmit: (S, text) => rnsSend(S, peer, text) });
       return { items };
     },
   },
 
   // Contact page: everything about one saved contact — full address, names,
-  // key/path state — and its admin actions (rename, req path, remove). Rename
-  // and remove transmit nothing; req path emits one path request.
+  // key, path (interface + hops) — and its admin actions. Reached from the
+  // conversation. Only Request path transmits (one path request).
   rns_contact: {
     title: "Contact",
     help: "reticulum",
@@ -2113,18 +2131,20 @@ const PAGES = {
         `<div class="kv"><span class="k">nickname</span><span>${esc(c.name || "—")}</span></div>` +
         `<div class="kv"><span class="k">announced name</span><span>${esc(c.announced_name || "—")}</span></div>` +
         `<div class="kv"><span class="k">key</span><span class="${c.pubkey ? "ok" : "warn"}">` +
-        `${c.pubkey ? "known" : "not yet — req path"}</span></div>` +
+        `${c.pubkey ? "known" : "not yet — request path"}</span></div>` +
         `<div class="kv"><span class="k">path</span><span>${esc(rnsPathStr(pr, peer))}</span></div>` +
         `<div class="kv"><span class="k">added via</span><span>${esc(c.source || "—")}` +
         `${c.added ? ", " + ago(c.added) + " ago" : ""}</span></div>` +
         `<div class="kv"><span class="k">last heard</span><span>` +
         `${c.last_seen ? ago(c.last_seen) + " ago" : "never"}</span></div></div>` });
       items.push({ type: "button", label: "» Message",
-        onEnter: (S) => S.go("rns_chat", { hash: peer, host: who }) });
+        onEnter: (S) => S.back() });
       items.push({ type: "button", label: "» Rename (nickname)",
         onEnter: (S) => rnsRename(S, peer, c.name || "") });
       items.push({ type: "button", label: "» Request path",
         onEnter: (S) => rnsRequestPath(S, peer) });
+      items.push({ type: "button", label: "» Clear chat log",
+        onEnter: (S) => rnsClearChat(S, peer, who) });
       items.push({ type: "button", label: "» Remove contact",
         onEnter: (S) => rnsRemove(S, peer, who) });
       return { items };
@@ -2422,11 +2442,11 @@ async function mcFlag(S, id, kind, on) {
 
 // Send a Reticulum/LXMF direct message to one peer (lxmf.delivery hash).
 async function rnsSend(S, peer, text) {
-  text = (text != null ? text : RNS_DRAFT || "").trim();
+  text = (text != null ? text : RNS_DRAFTS[peer] || "").trim();
   if (!text) return S.msg("type a message first", false);
   const { ok, d } = await jsend("POST", "/api/v1/messaging/rns/messages", { dest: peer, text });
   if (!ok) return S.msg("send failed: " + (d.detail || "error"), false);
-  RNS_DRAFT = "";
+  delete RNS_DRAFTS[peer];
   S.msg("sent");
   // Inbound/echoed DMs also arrive over the WS; reload for an immediate view.
   return S.reload();
@@ -2487,7 +2507,7 @@ async function rnsAddHash(S) {
   if (!ok) return S.msg("add failed: " + (d.detail || "error"), false);
   RNS_ADD_HASH = ""; RNS_ADD_NAME = "";
   const who = (d.contact && (d.contact.name || d.contact.lxmf_hash.slice(0, 10))) || dest.slice(0, 10);
-  S.msg("added " + who + " — no key yet (req path to fetch it)");
+  S.msg("added " + who + " — no key yet (request a path from its chat)");
   return S.reload();
 }
 
@@ -2523,9 +2543,10 @@ async function rnsRemove(S, peer, who) {
   const { ok, d } = await jsend("DELETE",
     "/api/v1/messaging/rns/contacts/" + encodeURIComponent(peer));
   if (!ok) return S.msg("remove failed: " + (d.detail || "error"), false);
-  // The contact page no longer has anything to show — leave it.
+  // The contact page and its conversation have nothing left to show.
+  delete RNS_DRAFTS[peer];
   S.msg("removed");
-  return S.back();
+  return S.back("reticulum");
 }
 
 // Set this node's name (WiFi/LoRa chat sender + LXMF announce display name).

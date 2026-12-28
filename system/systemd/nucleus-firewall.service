@@ -8,6 +8,8 @@ Description=Nucleus host firewall (UFW + eth0 WAN NAT)
 # `set -euo pipefail` if the mesh join fails, before the UFW section could run.
 After=systemd-networkd.service
 Wants=systemd-networkd.service
+# The mesh relay's duplicate filter must be loaded before smcroute relays.
+Before=smcroute.service
 
 [Service]
 Type=oneshot

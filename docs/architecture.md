@@ -84,7 +84,8 @@ Ethernet relay has additional paths and loop-prevention constraints.
 
 | Path | Conditions and boundaries |
 |---|---|
-| `br-lan` ↔ `wlan1` / `halow0` | ATAK multicast groups are routed without echoing back to the ingress interface. HaLow requires its enabled, present radio. |
+| `br-lan` ↔ `wlan1` / `halow0` | ATAK multicast groups are bridged both ways. HaLow requires its enabled, present radio. |
+| `wlan1` → `wlan1`, `halow0` → `halow0` | Mesh relay: each node re-sends ATAK, PTT voice and messaging multicast once, so it reaches nodes beyond direct range. A duplicate filter drops repeat copies. |
 | `wlan1` ↔ `halow0` | **No direct ATAK multicast forwarding** between these meshes. This is separate from the voice daemon's application-level fan-out shown below. |
 | `br-lan` ↔ `eth0` | `eth0.mcast_mode: br_lan` or `mesh_relay`; `off` installs no eth0 multicast routes. |
 | `eth0` ↔ radio meshes | `mesh_relay` only; at most one relay per Ethernet segment and other wired nodes must be RF-silent on the same meshes. |
