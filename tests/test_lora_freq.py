@@ -12,10 +12,14 @@ unexpected. These pin the firmware-equivalent math off-box:
   * the /freq API echoes the same descriptor and rejects bad input.
 """
 
+import re
+from pathlib import Path
+
 from fastapi.testclient import TestClient
 
 from nucleusd.api import app
 from nucleusd.meshtastic import lora_freq as lf
+from nucleusd.meshtastic import meshtastic_api as mx
 
 client = TestClient(app)
 
@@ -81,3 +85,20 @@ def test_freq_endpoint_rejects_bad_region_and_preset():
                       params={"region": "ZZZ"}).status_code == 400
     assert client.get("/api/v1/meshtastic/freq",
                       params={"preset": "NOPE"}).status_code == 400
+
+
+def test_long_turbo_is_settable():
+    # Regression: the radio and lora_freq supported LONG_TURBO, but the apply
+    # validator rejected it.
+    assert mx._validate_changes({"modem_preset": "LONG_TURBO"}) is None
+    assert mx._build_command_groups({"modem_preset": "LONG_TURBO"}) == [
+        ["--set", "lora.modem_preset", "LONG_TURBO"]]
+    assert lf.num_slots("LONG_TURBO", "US") == 52
+
+
+def test_preset_lists_agree():
+    # Validator, web UI dropdown and frequency table must offer the same set.
+    js = (Path(mx.__file__).parents[1] / "web" / "app.js").read_text()
+    ui = re.search(r"const MODEMS = \[(.*?)\];", js, re.S).group(1)
+    assert set(re.findall(r'"(\w+)"', ui)) == mx.VALID_MODEM_PRESETS
+    assert set(lf.PRESET_BW_KHZ) == mx.VALID_MODEM_PRESETS

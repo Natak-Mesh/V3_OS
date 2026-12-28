@@ -301,7 +301,7 @@ Allowed fields in `changes`:
 | `owner` | string | 1–39 chars (long name) |
 | `owner_short` | string | 1–4 chars (short name) |
 | `region` | string | one of: `US`, `EU_433`, `EU_868`, `CN`, `JP`, `ANZ`, `KR`, `TW`, `RU`, `IN`, `NZ_865`, `TH`, `LORA_24`, `UA_433`, `UA_868`, `MY_433`, `MY_919`, `SG_923`, `PH_433`, `PH_868`, `PH_915`, `ANZ_433`, `KZ_433`, `KZ_863`, `NP_865`, `BR_902` |
-| `modem_preset` | string | one of: `LONG_FAST`, `LONG_SLOW`, `LONG_MODERATE`, `MEDIUM_FAST`, `MEDIUM_SLOW`, `SHORT_FAST`, `SHORT_SLOW`, `SHORT_TURBO` |
+| `modem_preset` | string | one of: `LONG_FAST`, `LONG_SLOW`, `LONG_MODERATE`, `LONG_TURBO`, `MEDIUM_FAST`, `MEDIUM_SLOW`, `SHORT_FAST`, `SHORT_SLOW`, `SHORT_TURBO` |
 | `role` | string | one of: `CLIENT`, `CLIENT_MUTE`, `CLIENT_HIDDEN`, `TRACKER`, `TAK`, `TAK_TRACKER`, `SENSOR`, `ROUTER`, `ROUTER_CLIENT`, `ROUTER_LATE`, `REPEATER`, `LOST_AND_FOUND` |
 | `hop_limit` | int | 1–7 |
 | `tx_power` | int | 0–30 (dBm) |

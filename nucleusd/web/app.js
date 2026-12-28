@@ -154,8 +154,8 @@ async function refreshHeaderOnce() {
 }
 
 // ── Meshtastic radio config field options ──────────────────────
-const MODEMS = ["LONG_FAST", "LONG_SLOW", "LONG_MODERATE", "MEDIUM_FAST",
-  "MEDIUM_SLOW", "SHORT_FAST", "SHORT_SLOW", "SHORT_TURBO"];
+const MODEMS = ["LONG_FAST", "LONG_SLOW", "LONG_MODERATE", "LONG_TURBO",
+  "MEDIUM_FAST", "MEDIUM_SLOW", "SHORT_FAST", "SHORT_SLOW", "SHORT_TURBO"];
 const REGIONS = ["US", "EU_433", "EU_868", "ANZ", "CN", "JP", "KR", "TW", "RU",
   "IN", "NZ_865", "TH", "UA_433", "UA_868", "LORA_24"];
 const ROLES = ["CLIENT", "CLIENT_MUTE", "CLIENT_HIDDEN", "TRACKER", "TAK",

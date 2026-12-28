@@ -314,7 +314,7 @@ def bridge_logs():
 #   3. Add it to _parse_export() so reads pick it up
 #   4. Add an input to the Radio Config panel in meshtastic.html
 VALID_MODEM_PRESETS = {
-    'LONG_FAST', 'LONG_SLOW', 'LONG_MODERATE',
+    'LONG_FAST', 'LONG_SLOW', 'LONG_MODERATE', 'LONG_TURBO',
     'MEDIUM_FAST', 'MEDIUM_SLOW',
     'SHORT_FAST', 'SHORT_SLOW', 'SHORT_TURBO',
 }
