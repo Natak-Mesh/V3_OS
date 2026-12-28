@@ -60,7 +60,7 @@ It is enabled by default (`messaging.rns.enabled`); the RNS/LXMF libraries
 (~27 MB) are imported only when it is on.
 
 ```
-  contact card (mesh/link/QR) ─► ContactStore ─► Identity.remember (RNS)
+  address / mesh card / heard ─► ContactStore ─► Identity.remember (RNS)
 rnsd (shared instance) ◄──── lxmf.delivery  ───────► ConversationStore ─► /api/v1/messaging/rns/*
    ▲ client, not a 2nd stack        (LXMRouter)              ▲
    └─ RnsLane attaches as a client of the already-running rnsd
@@ -82,8 +82,9 @@ rnsd (shared instance) ◄──── lxmf.delivery  ───────► C
   reads `Identity.recall` + the announce's display name), or captured from a
   signed inbound message. On start the lane calls `RNS.Identity.remember(pubkey)`
   for every keyed contact so `recall()` returns a usable identity. The only thing
-  ever announced is the standard `lxmf.delivery` destination, and only
-  **manually** (operator "Announce now") unless `announce_mode: auto`.
+  ever announced is the standard `lxmf.delivery` destination: on a timer by
+  default (`announce_mode: auto`), or only when the operator presses **ANNOUNCE**
+  (`manual`). Never on the RNode or modem73 radios unless announced over them.
 - **Mesh discovery (Nucleus-only convenience)** reuses `nucleusd.mesh_peers`
   (Babel next-hops + per-peer HTTP), the same path as Meshtastic channel sharing:
   `GET /rns/mesh-peers` pulls each neighbour's `/rns/card` (`{v,name,id,lxmf_hash,
@@ -94,6 +95,8 @@ rnsd (shared instance) ◄──── lxmf.delivery  ───────► C
   `set_name`, always wins for display) and an `announced_name` (the peer's LXMF
   display name, network-sourced). `display_name()` resolves nickname → announced
   → short hash.
+- **Heard announces** are listed on the Add Contact page (in memory only) and can be
+  saved as contacts, keyed if the key was recovered. Hearing one never adds a contact by itself.
 - **Unknown senders are auto-added** as contacts (`ContactStore.add_inbound`).
   The sender's public key is captured from the message/`Identity.recall` when
   available (reply-ready), else the contact is keyless until the key is learned.
@@ -105,15 +108,14 @@ rnsd (shared instance) ◄──── lxmf.delivery  ───────► C
   unit-tested off-box), `rns_contacts.py` (persistent `ContactStore`),
   `rns_lane.py` (live RNS/LXMF wiring), `rns_store.py` (per-peer message store),
   `mesh_peers.py` (shared Babel/HTTP discovery).
-- **API:** `GET /api/v1/messaging/rns/{status,contacts,messages,card,card/qr,mesh-peers}`,
-  `POST /rns/contacts {link|card,source}`, `DELETE /rns/contacts/{hash}`,
-  `POST /rns/announce`, `POST /rns/messages {dest,text}`. Live inbound DMs push
+- **API:** `/api/v1/messaging/rns/...` (contacts, heard announces, paths, announces,
+  messages); see [API.md](../API.md). Live inbound DMs push
   over the existing WS as `{"event":"rns_message"}`.
 
 ## Config (`/etc/nucleus/config.yaml`, `messaging:` section)
 
 `enabled`, `wifi_group`, `wifi_port`, `lora`, `dedupe_window_secs`,
-`history_limit`, and `rns:` (`enabled`, `announce_mode` [`manual`/`auto`],
+`history_limit`, `display_name`, `rns:` (`enabled`, `announce_mode` [`manual`/`auto`],
 `announce_interval_secs`, `propagation_node`), and `atak_notify:` (`enabled`,
 `link_loss`, `link_ifaces`, `link_hold_secs`, `rns_message`,
 `device_stale_secs`). Validated by `nucleusd.schema.MessagingConfig` /
@@ -133,8 +135,7 @@ when no device is known. Details: [atak-node-notifications.md](../atak-node-noti
 - Messages from Meshtastic-only radios arrive via LoRa only (never on the WiFi
   lane), so nucleus nodes out of RF range won't see them.
 - Reticulum lane: direct messages only (no group chat). You can only message a
-  node whose contact card you've imported (or that has messaged you); there is no
-  passive announce-based discovery. A send to a contact whose routing path isn't
-  cached yet requests the path and retries via LXMF. An LXMF propagation node
+  saved contact whose key is known. A send never requests a path from the network:
+  with no known path it is refused until the operator presses **REQ PATH**. An LXMF propagation node
   (store-and-forward for offline peers) is opt-in
   (`messaging.rns.propagation_node`) and costs extra memory/disk.

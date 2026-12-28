@@ -38,13 +38,14 @@ Everything flows one direction, from one file:
    nucleus-firewall.sh, babeld.conf, smcroute.conf, hostapd.conf, meshtasticd config.yaml,
    ~natak/.reticulum/config, nucleus-modem73-up.sh (modem73 soundmodem),
    60-nucleus-usb.rules (udev), nginx vhost + htpasswd,
-   resolved.conf.d/90-nucleus.conf (node DNS),
+   resolved.conf.d/90-nucleus.conf (node DNS), dnsmasq-nucleus.conf (AP client DNS),
+   mdns-alias.env (<serial>.local),
    wpa_supplicant-halow.conf, nucleus-halow-up.sh, nucleus-morse.conf (HaLow)
         |
         v   (restart / enable / reload only what changed)
    networkd, nucleus-mesh, nucleus-firewall, babeld, smcroute, hostapd,
    brlan-setup, meshtasticd, cot-bridge, rnsd, nucleus-modem73, nucleus-halow,
-   udev, nginx
+   nucleus-dns, nucleus-mdns-alias, systemd-resolved, udev, nginx
 ```
 
 **Rules**
@@ -59,9 +60,9 @@ Everything flows one direction, from one file:
   All logic and validation live in Python, testable off-box.
 - **Idempotent apply.** A file is written only if its content changed; a unit is
   touched only if one of its inputs changed. Optional services (meshtasticd,
-  cot-bridge, rnsd) are enabled/disabled to match config. `nucleusctl apply`
-  first normalizes `config.yaml` so keys added by a code update gain their
-  schema defaults.
+  cot-bridge, rnsd, nucleus-modem73, nucleus-halow) are enabled/disabled to
+  match config. `nucleusctl apply` first normalizes `config.yaml` so keys added
+  by a code update gain their schema defaults.
 
 ---
 
@@ -76,7 +77,7 @@ Everything flows one direction, from one file:
 | `api.py` | FastAPI app (`nucleusd`, :8080): REST API + web UI, mounts the routers below. |
 | `cli.py` | `nucleusctl` — thin wrapper over the same modules. |
 | `meshtastic/` | Radio configurator + router, first-boot radio init, CoT bridge daemon, Meshtastic client (`meshchat.py`: chats/nodes; the bridge stays the radio's only client, chat history in `/run`). |
-| `messaging/` | Messaging daemon (WiFi mcast + LoRa → one deduped store, history in `/run`) + router. A separate Reticulum/LXMF direct-message lane (`rns_lane`/`rns_proto`/`rns_store`/`rns_contacts`) attaches to the shared `rnsd` as a client. Peers use **contact cards** (imported over the mesh / link / QR); announces can be automatic or operator-triggered. |
+| `messaging/` | Messaging daemon (WiFi mcast + LoRa → one deduped store, history in `/run`) + router. A separate Reticulum/LXMF direct-message lane (`rns_lane`/`rns_proto`/`rns_store`/`rns_contacts`) attaches to the shared `rnsd` as a client. Contacts are added by LXMF address, from a mesh neighbour's **contact card**, or from a heard announce; announces are automatic by default, except on the RNode and modem73 radios. Also sends node notifications to the local ATAK device (`atak_notify.py`). |
 | `voice/` | PTT voice daemon (OpenVLM hardware + browser soft PTT) + router. |
 | `rf.py` | Per-radio RF control — the **only** module that touches rfkill/`/sys`. Resolves a phy from its interface, soft-blocks/unblocks it, and enforces persistent RF state at boot (`nucleus-rf.service`). Consumed by `apply.py`, `status.py` and the AP toggle. |
 | `tailscale.py`, `tailscale_router.py` | Imperative Tailscale control (see §4). |
@@ -87,8 +88,10 @@ Everything flows one direction, from one file:
 | `manual.py` | Per-page help for the web UI: `## Quick help` (or a named section) from the installed manual copy, via `GET /api/v1/manual/{page}`. |
 | `power.py` | Imperative node power control (reboot / power off) via `systemctl`; the router/API only relays to it. |
 | `meshtastic/lora_freq.py` | Pure LoRa frequency math — region/preset/channel → slot + band edges (MHz); drives the radio-config page's frequency readout. |
+| `portal.py` | Captive portal: remembers the landing-page button a phone tapped (in memory, see §3). |
+| `mdns_alias.py` | `nucleus-mdns-alias` daemon: publishes `<serial>.local` through avahi. |
 | `templates/` | Jinja2 templates, named after their destination. |
-| `web/` | Static UI (`index.html`, `cli.js`/`cli.css` shell, `voice.html`); talks only to `/api/v1/...`. The Reticulum pages (contacts landing, conversation, contact, add contact, my address & announce, radios & status) are in `app.js`. Selectable display theme (classic / htop / day / dark / night) with bundled Terminus and Atkinson Hyperlegible Mono fonts. Each page's `help` key names its manual page for the `?` help panel. |
+| `web/` | Static UI (`index.html`, `cli.js`/`cli.css` shell, `voice.html`, `portal.html`); talks only to `/api/v1/...`. The Reticulum pages (contacts landing, conversation, contact, add contact, my address & announce, radios & status) are in `app.js`. Selectable display theme (classic / htop / day / dark / night) with bundled Terminus and Atkinson Hyperlegible Mono fonts. Each page's `help` key names its manual page for the `?` help panel. |
 | `mesh_peers.py` | Shared mesh-neighbour discovery helper: Babel neighbours (monitor on `[::1]:33123`) → per-node HTTP pulls. Used to fetch peers' contact cards for one-tap add. |
 
 Routers are thin HTTP layers: logic stays in the module/daemon they wrap.
@@ -159,7 +162,8 @@ internet and forwards the rest to `br_lan.dns`. The node itself also resolves
 via `br_lan.dns` (global systemd-resolved `DNS=` drop-in), so mesh-only nodes
 with eth0 down still have DNS — per-link DNS on DORMANT wlan1 is ignored;
 requests over eth0 need HTTP Basic auth, trusted nets (mesh, br-lan, Tailscale,
-localhost) don't.
+localhost) don't. Only `10.20.1.0/24` and this node's own br-lan count as mesh and
+br-lan: HaLow addresses and other nodes' AP clients also get the login.
 
 **Captive portal** (`ap.portal`, default on): nucleus-dns answers Android's
 connectivity-check host with a non-private placeholder (192.0.2.1); the firewall
@@ -220,6 +224,9 @@ The **repo is the source of truth.** `install.sh` (idempotent) syncs it to the
 node:
 
 - apt packages, incl. meshtasticd (Meshtastic OBS repo) and Tailscale (its repo)
+- modem73 soundmodem: pinned `.deb` from its GitHub releases (checksum verified)
+- `system/reticulum/NucleusCtlInterface.py` → `~natak/.reticulum/interfaces/`
+  (rnsd plugin for manual announces over the RNode / modem73 radios)
 - Python package → `/opt/nucleus/venv`; `nucleusctl` + Reticulum CLIs →
   `/usr/local/bin`
 - `docs/manual/*.md` → `/opt/nucleus/manual/` (replaced each run): the web
@@ -285,19 +292,21 @@ same operations, same API.
 ```
 V3_OS/
 ├── nucleusd/            # Python package (see §2)
-│   ├── meshtastic/  messaging/  voice/
+│   ├── meshtastic/  messaging/  modem73/  voice/
 │   ├── templates/       # Jinja2, named after destination files
 │   └── web/             # static UI
 ├── system/              # static (non-rendered) system files
 │   ├── systemd/         # nucleusd, nucleus-mesh, nucleus-firewall, nucleus-rf,
 │   │                    # nucleus-halow, brlan-setup, cot-bridge, nucleus-meshtastic-init,
 │   │                    # nucleus-messaging, nucleus-voice, rnsd,
-│   │                    # nucleus-modem73, takserver.service.d/
+│   │                    # nucleus-modem73, nucleus-dns, nucleus-mdns-alias,
+│   │                    # takserver.service.d/
 │   ├── bin/             # nucleus-update.sh, nucleus-tak-setup.sh,
 │   │                    # nucleus-ots-fixup.sh, nucleus-halow-build.sh
+│   ├── reticulum/       # rnsd plugin (NucleusCtlInterface.py)
 │   └── networkmanager/  sudoers.d/
 ├── config/config.yaml   # default config, seeded to /etc on install
-├── docs/                # API.md + operator manual
+├── docs/                # API.md, architecture.md, design records, manual/ (operator manual)
 ├── tests/               # off-box tests
 ├── install.sh           # idempotent installer
 ├── pyproject.toml       # package + nucleusctl entry point

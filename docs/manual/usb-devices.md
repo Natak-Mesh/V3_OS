@@ -17,21 +17,27 @@ fixed `ifname`:
 | Role | Kind | Bound to | Supported device(s) | Used by |
 |------|------|----------|---------------------|---------|
 | `rnode` | `tty` | `/dev/nucleus/rnode` | RAKwireless WisBlock RAK4631 (`239a:8029`) | Reticulum RNodeInterface — see [reticulum.md](reticulum.md) |
+| `modem` | `tty` | `/dev/nucleus/modem` | Silicon Labs CP210x serial adapter (`10c4:ea60`), as in the DigiRig | modem73 PTT — see [modem73.md](modem73.md) |
 | `halow` | `net` | `halow0` (interface) | Morse Micro MM8108 Wi-Fi HaLow (`325b:8100`) | HaLow 802.11s mesh — see [../halow.md](../halow.md) |
 
 Only the RAK4631 is supported as an RNode, and only the MM8108 as a HaLow radio,
-for now.
+for now. `10c4:ea60` is a generic id shared by many serial adapters: with a second
+CP210x device plugged in, `/dev/nucleus/modem` may point to the wrong one.
 
 ## How it works
 
 `nucleusctl apply` renders the registry into
-`/etc/udev/rules.d/60-nucleus-usb.rules`. Each matching device:
+`/etc/udev/rules.d/60-nucleus-usb.rules`. Each matching `tty` device:
 
 - gets `SYMLINK+="nucleus/<role>"`, so it appears at `/dev/nucleus/<role>`;
 - is marked `ID_MM_DEVICE_IGNORE=1` so ModemManager does not probe it;
 - is marked `MTP_NO_PROBE=1` so `mtp-probe` does not send MTP handshake bytes to
   it (those can crash nRF52840 firmware, e.g. the RAK4631, until a hard reset) —
   the `60-` prefix orders this rule before the system `69-libmtp.rules`.
+
+The `modem` rule also starts `nucleus-modem73.service` when the adapter appears.
+A `net` device is renamed to its fixed `ifname` and starts `nucleus-<role>.service`
+(`nucleus-halow`).
 
 The rule file is a generated artifact (like every other rendered file): it is
 written only when the registry changes, after which `apply` runs

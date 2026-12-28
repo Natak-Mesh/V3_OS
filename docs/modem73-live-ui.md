@@ -1,8 +1,8 @@
-# modem73 live web UI — plan
+# modem73 live web UI — design record
 
-Status: **phases 1–4 implemented** on branch `feat/modem73-live` (0.22.0):
+Status: **phases 1–4 implemented** (0.22.0, merged):
 backend `nucleusd/modem73/`, API `/api/v1/modem73` (docs/API.md), page
-RETICULUM › MODEM73 LIVE (docs/manual/modem73.md). Phase 5 (automatic mode
+RETICULUM › RADIOS & STATUS › MODEM73 (docs/manual/modem73.md). Phase 5 (automatic mode
 adaptation) waits for range data.
 
 Decisions taken during implementation:

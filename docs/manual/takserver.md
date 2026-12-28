@@ -1,8 +1,9 @@
 # TAK Server (official)
 
 Optional official TAK Server (tak.gov) + MediaMTX on a node. **Off by default —
-most nodes never run this.** Not a web UI page: it is provisioned once by a
-script, then administered from TAK's own web admin console.
+most nodes never run this.** It is provisioned once by a script, then administered
+from TAK's own web admin console. Once installed, the Nucleus web UI shows a
+[TAK SERVER page](#web-ui-page) with links and certificate downloads.
 
 ## Quick help
 
@@ -28,18 +29,17 @@ the boot-ordering drop-in and setup script are inert unless enabled.
   <https://github.com/bluenviron/mediamtx/releases>, also in `~natak`, e.g.
   `mediamtx_v1.15.6_linux_arm64.tar.gz`. The script stops before changing
   anything if it can't find one (unless MediaMTX is already installed).
-- `tak.variant: official` in `/etc/nucleus/config.yaml`. **On an existing node
-  the `tak:` block does not exist in the file** — `install.sh` only seeds
-  `config.yaml` when it is absent, so it never adds the block to a live node.
-  You must add it by hand:
+- `tak.variant: official` in `/etc/nucleus/config.yaml`. The `tak:` block is
+  already there with `variant: none` (`nucleusctl apply` adds it if missing);
+  change that line:
 
   ```yaml
   tak:
     variant: official
   ```
 
-  All other `tak.*` fields fall back to schema defaults (see the table below),
-  so only `variant` is required to enable setup.
+  The other `tak.*` fields have defaults (see the table below), so only `variant`
+  is required to enable setup.
 
 ## Configuration (`tak:` block)
 
@@ -106,7 +106,7 @@ pre-generate per-client certs. Revoke/inspect issued certs under
 ## Web UI page
 
 The **TAK SERVER** page appears in the Nucleus web UI on nodes where TAK Server
-is installed (it shows "not installed" otherwise). It provides:
+is installed. It provides:
 
 - **Status** — the `takserver` service state.
 - **Web admin link** — opens the TAK admin console (`https://<node-ip>:8443`,
@@ -135,8 +135,9 @@ is installed (it shows "not installed" otherwise). It provides:
 
 The ports in the table are always reachable over the mesh, br-lan/AP and Tailscale (those
 interfaces are fully trusted). On **eth0** they are opened automatically
-whenever the `takserver` package is installed: `nucleus-mesh-up.sh` checks
-`dpkg-query -W -f='${Status}' takserver` on every mesh bring-up, and the setup
+whenever the `takserver` package is installed: `nucleus-firewall.sh` checks
+`dpkg-query -W -f='${Status}' takserver` each time `nucleus-firewall.service` runs
+(boot, or an apply that changes the firewall), and the setup
 script adds the same rules at the end of provisioning so they work immediately.
 There is no config switch.
 
@@ -192,7 +193,8 @@ Media server for TAK video (RTSP/SRT), installed by the setup script:
 to publish and watch any path, with no username or password.
 
 Opened on eth0 whenever `mediamtx.service` is enabled (checked by
-`nucleus-mesh-up.sh` on every mesh bring-up), to any source address:
+`nucleus-firewall.sh` each time `nucleus-firewall.service` runs), to any source
+address:
 
 | Port | Use |
 |------|-----|

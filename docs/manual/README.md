@@ -38,14 +38,21 @@ AP via this web UI (or the same REST API / `nucleusctl`).
 | Radio | Role | Characteristics | UI page |
 |-------|------|-----------------|---------|
 | wlan1 802.11s (2.4GHz) | Mesh backbone; babeld L3 routing, smcroute multicast, HWMP off | High bandwidth, multi-hop, node-to-node | [Monitor](monitor.md) |
+| halow0 802.11ah (optional USB) | Second 802.11s mesh, sub-GHz; same routing | Low bandwidth, long range, node-to-node | [HaLow](halow.md) |
 | LoRa (Meshtastic) | Long-range interop; owned by cot-bridge | Low bandwidth, long range, plain-Meshtastic/ATAK compatible | [Meshtastic](meshtastic.md) |
+| RNode LoRa / modem73 (optional USB) | Reticulum over LoRa or an analog radio | Very low bandwidth, long range | [Reticulum](reticulum.md), [modem73](modem73.md) |
 | wlan0 AP (5GHz) + eth0 | Operator/client access (AP, WAN or LAN) | Local — how operators reach the node | [Config](config.md) |
 
 ### Services
 
 | Daemon | Function | UI page | Internals |
 |--------|----------|---------|-----------|
-| nucleus-mesh / babeld / smcroute | Bring up + route the 802.11s mesh | [Monitor](monitor.md) | README §1 |
+| nucleus-mesh / babeld / smcroute | Bring up + route the 802.11s mesh | [Monitor](monitor.md) | README §3 |
+| nucleus-halow *(optional)* | Brings up the HaLow mesh when the radio is plugged in | [HaLow](halow.md) | [halow.md](../halow.md) |
+| nucleus-firewall | Host firewall, eth0 NAT, multicast TTL and mesh relay filter | — | [firewall.md](firewall.md) |
+| rnsd | Reticulum transport node | [Reticulum](reticulum.md) | [reticulum.md](reticulum.md) |
+| nucleus-modem73 *(optional)* | Soundmodem for an analog radio (DigiRig) | [modem73](modem73.md) | [modem73.md](modem73.md) |
+| nucleus-dns / nucleus-mdns-alias | DNS for AP clients; `<serial>.local` names | — | README §3 |
 | cot-bridge | Owns the LoRa radio; ATAK CoT bridge, message + heartbeat relay | [Meshtastic](meshtastic.md) | — |
 | nucleus-messaging | Message daemon behind the [Reticulum](reticulum.md) DM pages (and the WiFi mcast + LoRa broadcast store, API only) | [Reticulum](reticulum.md) | [messaging-internals.md](messaging-internals.md) |
 | nucleus-voice | UDP-mcast PTT voice; optional LoRa STT/TTS | [Voice](voice.md) | [voice-internals.md](voice-internals.md) |
@@ -59,7 +66,7 @@ One file drives everything: `config.yaml → schema (derive) → render template
 write-if-changed → restart affected units`. The web UI, REST API and
 `nucleusctl` are the same operations against the same schema. Edit and apply from
 [Config](config.md); update code from [Update](update.md). Full
-detail in the [README](../README.md) and [API.md](../API.md).
+detail in the [README](../../README.md) and [API.md](../API.md).
 
 ## The shell
 
@@ -69,8 +76,8 @@ shell served at `/`.
 - **Header** (fixed, top) — always shows:
   - `node` — this node's hostname.
   - `ip` — mesh IPv4 on wlan1 (`10.20.1.<id>`).
-  - `mesh` — `N connected` (Babel neighbours, green), `0 connected` (amber), or
-    `DOWN` (nucleus-mesh not active). Refreshed every 5s.
+  - `mesh` — `N connected` (Babel neighbours, green), `0 connected` (amber),
+    `RF OFF` (mesh switched off, amber) or `DOWN` (nucleus-mesh not active). Refreshed every 5s.
   - `?` (top-right) — show/hide this page's help (h key): the `## Quick help`
     section of the page's manual file, or a named `##` section for detail
     pages. Served by `GET /api/v1/manual/{page}` from the copy `install.sh`
@@ -94,17 +101,16 @@ Selectable item types: navigation links, action buttons, and editable fields
 | VOICE (PTT) | [Voice](voice.md) |
 | MESHTASTIC | [Meshtastic Radio](meshtastic.md) |
 | RADIOS AND INTERFACES | [Radios and Interfaces](radios.md) |
-| HALOW MESH *(only when a HaLow USB radio is plugged in)* | [HaLow Mesh](halow.md) |
-| RETICULUM | [Reticulum](reticulum.md); MODEM73 LIVE: [modem73](modem73.md) |
+| RETICULUM | [Reticulum](reticulum.md); RADIOS & STATUS › MODEM73: [modem73](modem73.md) |
 | TAILSCALE (VPN) | [Tailscale](tailscale.md) — live VPN on/off + add/remove/switch tailnets, outside the config pipeline (README §4). |
 | RADIO CONFIGURATION | [Config](config.md) |
+| HALOW *(only when a HaLow USB radio is plugged in)* | [HaLow](halow.md) |
 | TAK SERVER *(optional)* | [TAK Server](takserver.md) |
 | OPENTAKSERVER *(optional)* | [OpenTAKServer](opentakserver.md#web-ui-page) |
 | SYSTEM UPDATE | [Update](update.md) |
-| POWER | [Power](power.md) |
+| NODE SETTINGS | [Node settings](power.md) — display theme, reboot, power off |
 
-Optional per-node subsystems (not web UI pages): [TAK Server](takserver.md),
-[OpenTAKServer](opentakserver.md) (either/or).
+The TAK entries appear only when that server is installed (one or the other).
 
 Node-wide reference (not web UI pages): [Firewall](firewall.md) — the host
 firewall (UFW), driven from `config.yaml`; [eth0 mesh relay](eth0-mesh-relay.md) —

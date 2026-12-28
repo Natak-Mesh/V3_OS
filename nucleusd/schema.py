@@ -868,10 +868,11 @@ class WebConfig(BaseModel):
 class FirewallConfig(BaseModel):
     """Host firewall (UFW) control.
 
-    The ruleset is rebuilt from this config on every mesh bring-up: the
-    rendered `nucleus-mesh-up.sh` runs `ufw --force reset` first, so the live
-    rules always reflect the current config and never accumulate stale rules
-    from earlier applies. This only manages UFW's own rules — the nftables NAT
+    The ruleset is rebuilt from this config each time nucleus-firewall.service
+    runs (boot, or an apply that changes it): the rendered
+    `nucleus-firewall.sh` runs `ufw --force reset` first, so the live rules
+    always reflect the current config and never accumulate stale rules from
+    earlier applies. This only manages UFW's own rules — the nftables NAT
     masquerade, the multicast-TTL mangle rules, and Tailscale's chains are set
     up separately and are not touched by the reset.
 

@@ -1,6 +1,8 @@
 # Config page (RADIO CONFIGURATION)
 
-Schema-driven form for the whole node config (`/etc/nucleus/config.yaml`).
+Form for the main node settings in `/etc/nucleus/config.yaml`. Settings marked
+"not on this page" are changed elsewhere or in the file, as are
+the `halow`, `messaging`, `voice`, `reticulum`, `firewall` and `tak` blocks.
 Operators set primitives; each section header shows the **derived** values the
 schema computes from them. Editing mutates a working copy that is saved as one
 read-modify-write `PUT /api/v1/config`.
@@ -41,7 +43,7 @@ Header: derived mesh subnet.
 | Password (min 8) | Mesh password. |
 | Subnet prefix | Optional. |
 | Country | Regulatory country (default US). |
-| Enabled (`mesh.enabled`) | `on` / `off`. Off rfkill-blocks the mesh radio and stops the mesh units. Also toggled live from the [Radios](radios.md) page; persists across reboots. |
+| `mesh.enabled` (not on this page) | `on` / `off`. Off rfkill-blocks the mesh radio and stops the mesh units. Switched on the [Radios](radios.md) page; persists across reboots. |
 | mcast TTL | 0–64. |
 | 802.11s TTL | 0–31. |
 | RTS threshold (0=off) | 0–2347. |
@@ -55,7 +57,7 @@ Header: derived AP SSID.
 | Channel (5GHz) | 1–165. |
 | Password (min 8) | AP password. |
 | SSID override | Optional. |
-| `ap.portal` (config.yaml) | Captive portal, default on. Android phones joining the AP get a "Sign in to network" prompt that opens a landing page with **Go to Nucleus UI** and **Go to web browser**. In Android's built-in sign-in window both buttons first offer **Continue anyway via browser**, then go straight to the chosen page in the normal browser (microphone works there). |
+| `ap.portal` (not on this page) | Captive portal, default on. Android phones joining the AP get a "Sign in to network" prompt that opens a landing page with **Go to Nucleus UI** and **Go to web browser**. In Android's built-in sign-in window both buttons first offer **Continue anyway via browser**, then go straight to the chosen page in the normal browser (microphone works there). |
 
 ## br-lan
 
@@ -159,25 +161,26 @@ DNS learned on eth0 reaches `/etc/resolv.conf` through systemd-resolved.
 | Field | Notes |
 |-------|-------|
 | Enabled | `on` / `off`. Runs/stops `meshtasticd` entirely (for nodes without the HAT). |
-| TX enabled (`tx_enabled`) | `on` / `off`. Off = **receive-only**: the radio still receives but never transmits. Toggled live from the [Radios](radios.md) page; persists across reboots. |
+| `meshtastic.tx_enabled` (not on this page) | `on` / `off`. Off = **receive-only**: the radio still receives but never transmits. Switched on the [Radios](radios.md) page; persists across reboots. |
 | Region | Regulatory region. |
 | HAT / slot | `rak6421-slot1` / `rak6421-slot2` / `auto`. |
 | GPS | `off` / `uart` / `i2c`. |
 | GPS serial path | Default `/dev/ttyS0`. |
 | I2C device | Default `/dev/i2c-1`. |
 | CoT bridge | `on` / `off`. |
-| TX rate limit (s) | 0–3600; min secs between LoRa TX of the same CoT UID (`0` = off). Read live by the bridge. See [Meshtastic](meshtastic.md#tx-rate-limit). |
+| `meshtastic.tx_min_interval_secs` (not on this page) | 0–3600; min secs between LoRa TX of the same CoT UID (`0` = off). Read live by the bridge. Set on MESHTASTIC › CoT TX RATE LIMIT; see [Meshtastic](meshtastic.md#tx-rate-limit). |
 
 ## Web UI
 
-Controls access to this web interface. Clients on the mesh, the access point,
-the local wired LAN (br-lan), Tailscale, or the node itself reach the UI with
-**no password**. A client connecting over the **ethernet port** (e.g. the node
-plugged into a home or office network) must log in.
+Controls access to this web interface. Clients on the Wi-Fi mesh
+(`10.20.1.x`), this node's access point (br-lan), Tailscale, or the node itself
+reach the UI with **no password**. Everyone else must log in: clients on the
+**ethernet port** (e.g. the node plugged into a home or office network), HaLow
+addresses (`10.30.1.x`) and clients of another node's access point.
 
 | Field | Notes |
 |-------|-------|
-| Web password (min 6) | HTTP Basic password for access over ethernet. Username is `admin`. |
+| Web password (blank = keep current) | Always shown blank. Min 6 characters. HTTP Basic password for access over ethernet. Username is `admin`. |
 | Allow web UI over ethernet | `on` / `off`. Off closes ports 80/443 on eth0 entirely. See [Firewall](firewall.md). |
 
 **Default login: `admin` / `52235223` — change it.** The password is sent over

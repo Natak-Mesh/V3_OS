@@ -1,17 +1,18 @@
 # Wi-Fi HaLow (802.11ah) USB radio — working notes
 
-Status: **EXPERIMENTAL on-box today; integration DECIDED, not yet built.**
-Sections 1–9 are the design/record of the current manual bring-up (nothing in
-them is driven by `config.yaml`, `schema.py`, `apply`, or a systemd unit — it
-all lives under `~natak/halow`). **[§10](#10-integration-plan-decided--implement-from-this-section)
-is the authoritative, agreed plan to fold HaLow into the pipeline** and is ready
-to implement in a fresh chat; the §9 open items are the problems it closes. Not
-linked from the README/operator manual until §10 lands.
+Status: **IMPLEMENTED.** HaLow is part of the config pipeline: the `halow:` block
+in `config.yaml`, `nucleus-halow.service`, and the driver build in `install.sh`.
+Operator page: [manual/halow.md](manual/halow.md).
 
-Proven so far: a two-node encrypted HaLow mesh between **0042** and **0052**,
-peer link `ESTAB`, bidirectional ping over `10.30.1.0/24`. Everything lives
-under `~natak/halow`; the only system-wide change is a handful of apt build
-packages.
+This file is the engineering record. §1, §2 and §5–§7 (hardware, versions, why
+the Morse supplicant is needed, 5 GHz stand-in channels, problems and fixes) still
+apply. §3, §4, §8 and §9 describe the original manual bring-up under
+`~natak/halow`, which is no longer used.
+[§10](#10-integration-design-implemented) is the design as built; §10.9 lists what
+is still deferred.
+
+Proven in the manual bring-up: a two-node encrypted HaLow mesh between **0042** and **0052**,
+peer link `ESTAB`, bidirectional ping over `10.30.1.0/24`.
 
 ---
 
@@ -84,6 +85,8 @@ linux-headers-$(uname -r)     # only if /lib/modules/$(uname -r)/build is absent
 
 ## 3. On-disk layout (`~natak/halow`)
 
+*Historical: manual bring-up. The installed layout is in §10.6.*
+
 ```
 halow/
 ├── morse_driver/     # git mm8108-2.1.0; morse.ko + dot11ah/dot11ah.ko built here
@@ -106,6 +109,8 @@ separate `wpa_supplicant_s1g` process bound to the HaLow interface only.
 ---
 
 ## 4. Usage
+
+*Historical: manual bring-up. Now set `halow:` in `config.yaml` or use the HALOW page.*
 
 ```bash
 bash ~/halow/halow-setup.sh     # once (and after any kernel update — rebuilds the driver)
@@ -198,6 +203,9 @@ Each of these blocked bring-up and is baked into the scripts:
 
 ## 8. Verifying a good bring-up
 
+*From the manual bring-up; the interface is now always `halow0`. Current checks:
+[manual/halow.md](manual/halow.md#verify-after-an-apply).*
+
 Success looks like:
 
 ```
@@ -219,9 +227,9 @@ label, **not** the real 1 MHz HaLow rate — ignore it.
 
 ---
 
-## 9. Open items
+## 9. Open items (closed by §10)
 
-Everything below is why this is not yet a Nucleus subsystem:
+Problems of the manual bring-up that the integration solved:
 
 - **Nothing persists.** Modules via `insmod`, firmware via the sysfs path
   override, mesh via a foregrounded-then-backgrounded supplicant — all gone on
@@ -244,13 +252,12 @@ Everything below is why this is not yet a Nucleus subsystem:
 
 ---
 
-## 10. Integration plan (DECIDED — implement from this section)
+## 10. Integration design (IMPLEMENTED)
 
-This section is the authoritative, agreed build plan for folding HaLow into the
-Nucleus config pipeline as a **third USB device class** (RNode → `USB_DEVICES`
+The build plan, kept as the design record; the code is authoritative where they
+differ. It folds HaLow into the Nucleus config pipeline as a **third USB device class** (RNode → `USB_DEVICES`
 /udev → `/dev/nucleus/rnode`; PTT → `PTT_DEVICES` in `voice/daemon.py`; HaLow →
-a *network interface* `halow0`). Everything below is settled; a fresh chat can
-implement it end-to-end without re-litigating design choices.
+a *network interface* `halow0`).
 
 ### 10.0 Decisions (do not re-open)
 
@@ -263,8 +270,9 @@ implement it end-to-end without re-litigating design choices.
    built it is skipped via a stamp file; **DKMS** rebuilds the driver after a
    kernel update. A later plain `install.sh` (incl. self-update) never rebuilds
    unless a pinned tag changed or DKMS is missing the running kernel.
-3. **No multicast bridging between HaLow and WiFi.** smcroute forwards only
-   `br-lan↔wlan1` (existing) and `br-lan↔halow0` (new), each one-way (no-echo).
+3. **No multicast bridging between HaLow and WiFi.** smcroute forwards
+   `br-lan↔wlan1` and `br-lan↔halow0`, plus (added later) each mesh onto itself,
+   `wlan1→wlan1` and `halow0→halow0`, as the multi-hop relay.
    There is **no `wlan1↔halow0` smcroute route** — that avoids the cross-mesh
    multicast storm entirely. Consequence: a HaLow-only node's *multicast*
    (ATAK CoT, text, voice) does not reach WiFi-only nodes and vice-versa, even
@@ -498,12 +506,12 @@ map to their units; `nucleus-morse.conf` → () (modprobe, no unit).
   installing interface (`iface`). The same join is generic (`status.link_peers`)
   and also yields `wifi_peers` for `wlan1`, so both radios report identical
   per-link metrics.
-  - Web: a `HALOW MESH` menu entry + dedicated page appear only when
+  - Web: a `HALOW` menu entry + dedicated page appear only when
     `radios.halow.present`. The Monitor page gains a **HaLow mesh nodes** table
     (same gate). The page's channel/bandwidth controls read the `_derived`
     channel map (§10.2) — the dropdowns are built from the schema, never a list
     hardcoded in the UI — and save via the normal `PUT /config` + `POST /apply`
-    flow (schema validates channel/bandwidth/prim-index). SSID/password/country
+    flow (schema validates them; the primary index is `config.yaml` only). SSID/password/country
     stay read-only here (shared with the Wi-Fi mesh). See
     [docs/manual/halow.md](manual/halow.md).
 
@@ -525,7 +533,7 @@ map to their units; `nucleus-morse.conf` → () (modprobe, no unit).
 - build script: stamp present + matching → no rebuild; tag/kernel change →
   rebuild only the affected component (pure shell logic, mock git/dkms).
 
-### 10.9 Deferred (write as explicit TODO, do NOT build now)
+### 10.9 Deferred (not built)
 
 - **Cross-mesh multicast relay** (`wlan1↔halow0` via smcroute with a one-cross
   TTL guard + per-node `halow.mcast_relay` flag). Deferred by decision §10.0.3;

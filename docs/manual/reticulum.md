@@ -26,7 +26,8 @@ Encrypted direct messages over Reticulum (works with Sideband, MeshChat, NomadNe
 | MODEM73 Soundmodem | TCPClientInterface, `kiss_framing = True`, `127.0.0.1:8001` | access_point | modem73 OFDM soundmodem driving an analog VHF/UHF radio through a DigiRig (USB audio + serial PTT). On by default (harmless if modem73 isn't running; rnsd retries). See [modem73](modem73.md). |
 
 There is no public-IP uplink: the Entry Node interface is disabled in the
-template (`reticulum-config.j2`), so nodes peer only over the mesh, eth0 and
+template (`reticulum-config.j2`). The `reticulum.entry_node*` settings still exist
+but have no effect, so nodes peer only over the mesh, eth0 and
 the radios.
 
 ### Interface modes
@@ -228,7 +229,8 @@ Set `announce_mode: manual` to announce only when you press **ANNOUNCE**. In
 both modes announces never go out on the RNode or modem73 radios — only via
 **ANNOUNCE OVER …**.
 See [messaging-internals.md](messaging-internals.md).
-Off by default; the RNS/LXMF libraries load only when enabled.
+The messaging lane is on by default (`messaging.rns.enabled`); the RNS/LXMF
+libraries load only when it is on.
 
 ## Troubleshooting
 

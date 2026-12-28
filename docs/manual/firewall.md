@@ -36,6 +36,8 @@ The reset only clears UFW's own rules. It does **not** touch:
   `nucleus_mcast_ttl`), also set up at the top of `nucleus-firewall.sh`: TTL
   raised to `mesh.mcast_ttl` on br-lan ingress, and on eth0 ingress for TTL=1
   packets when `eth0.mcast_mode` is not `off`,
+- the captive portal redirect (`table ip nucleus_portal`), present when `ap.portal`
+  is on: sends AP clients' connectivity check to the landing page,
 - the mesh relay's duplicate filter (`table ip nucleus_relay`), so each node
   re-sends a multicast packet once. If it fails to load, the UFW `mesh relay`
   rules are left out and nothing is relayed,
@@ -60,12 +62,14 @@ With the firewall enabled, the following rules are applied, in this order:
 | allow in on wlan1 | Trust the 802.11s mesh (WPA3-encrypted). |
 | allow in on br-lan | Trust the local wired LAN / AP bridge. |
 | allow in on tailscale0 | Trust Tailscale. |
+| allow in on halow0 | Trust the HaLow mesh. Only when `halow.enabled` (default on). |
 | allow in on eth0 port 80/443 tcp | Web UI over ethernet. Only present when `web.eth0_access: true`. nginx password-protects these. |
 | allow in on eth0 port 8443/8089/8446 tcp, 8090 udp | Official TAK Server over ethernet. Only present when the `takserver` package is installed — checked at run time with `dpkg-query`, not from config. Open to any source; see [TAK Server](takserver.md#ports). |
 | allow in on eth0 port 8444/8443/8446/8089/8883/8322/1936 tcp | OpenTAKServer over ethernet. Only present when `opentakserver.service` is enabled — checked at run time with `systemctl is-enabled`, not from config. 8082 (plain HTTP, unauthenticated) is never opened on eth0. Open to any source; see [OpenTAKServer](opentakserver.md#ports). |
 | allow in on eth0 port 8554 tcp, 8000/8001/8890 udp | MediaMTX RTSP + SRT video over ethernet. Only present when `mediamtx.service` is enabled — checked at run time with `systemctl is-enabled`, not from config. Open to any source; see [TAK Server](takserver.md#mediamtx). |
-| route allow br-lan/wlan1 → eth0 | Internet egress for clients. Only in eth0 WAN mode. |
-| route allow br-lan ↔ wlan1 | Mesh ↔ LAN forwarding, always. |
+| route allow br-lan/wlan1/halow0 → eth0 | Internet egress for clients. Only in eth0 WAN mode; halow0 when `halow.enabled`. |
+| route allow br-lan ↔ wlan1, br-lan ↔ halow0 | Mesh ↔ LAN forwarding. halow0 when `halow.enabled`. |
+| route allow wlan1 → wlan1, halow0 → halow0 | Mesh relay: multi-hop unicast and multicast leave on the radio they arrived on. Left out if the duplicate filter failed to load; halow0 when `halow.enabled`. |
 | route allow eth0 → br-lan/wlan1/halow0 from 10.20.0.0/16, 10.30.1.0/24 | Babel-routed unicast over a hard-line node link. Source-limited so upstream WAN hosts can't route in. `eth0.babel`. In LAN mode also the reverse direction, destination-limited to the same nets. |
 | route allow eth0 → br-lan to the ATAK groups | Bridged ATAK multicast. `eth0.mcast_mode` `br_lan`/`mesh_relay`. In `mesh_relay` also eth0 → wlan1/halow0. In LAN mode also the reverse direction(s). |
 

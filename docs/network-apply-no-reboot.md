@@ -1,7 +1,17 @@
 # Network apply without reboot
 
-Status: PLANNED — not implemented. Do this work on a feature branch (e.g.
-`feature/network-apply`), NOT `main`. Bench-test on a spare node before merging.
+Status: **PARTLY IMPLEMENTED** (B, C and D, see [rf-control.md](rf-control.md)).
+The text below is the original plan.
+
+| Fix | State |
+|-----|-------|
+| A. Dependent daemons restart with the mesh (`PartOf=`) | **Open.** No `PartOf=` in any unit. |
+| B. `nucleus-mesh-up.sh` re-runnable | Done. The optional ESTAB polling is not; it still waits a fixed 15 s. |
+| C. Fixed-order network rebuild | Done for the network units (`NET_GROUP_ORDER` in `apply.py`). cot-bridge, messaging, voice and rnsd are not restarted with the group. |
+| D. wlan0/br-lan race | Done: `brlan-setup` waits for AP mode. networkd (`Bridge=br-lan`) and `brlan-setup` both still attach wlan0. |
+| E. hostapd `ctrl_interface` / `country_code` | **Open.** |
+
+Do the open work on a feature branch and bench-test on a spare node before merging.
 
 ## Problem
 
