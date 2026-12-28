@@ -8,14 +8,13 @@ The config is rendered by `nucleusctl apply` from `/etc/nucleus/config.yaml`
 
 Encrypted direct messages over Reticulum (works with Sideband, MeshChat, NomadNet).
 
-- **me** — this node's name and address. Give the address to others; **ANNOUNCE** tells the network you exist now.
+- **Contacts** — tap one to chat. **●** = unread. `reachable` = you can message them now; `no path` or `no key` = open the chat and press **REQ PATH** first.
+- **ADD CONTACT** — paste an address, or tap a node found on the WiFi mesh or heard announcing.
+- **MY ADDRESS & ANNOUNCE** — this node's name and the address to give to others. **ANNOUNCE** tells the network you exist now.
 - **Announces** — automatic every 30 min over mesh, eth0, HaLow and LAN (`messaging.rns.announce_mode`, `announce_interval_secs`). Never sent over the RNode or modem73 radios on their own — not ours, not relayed ones.
-- **ANNOUNCE OVER RNODE / MODEM73** — the only way an announce goes out on that radio. Shown when the radio is configured; fails with `is down` if it isn't attached. Path requests still work over the radios.
-- **Contacts** — tap one to chat. **●** = unread. Path shows the link and hops, or `no path`.
-- **REQ PATH** — ask the network for a route to that contact (needed before the first message).
-- **ADD CONTACT** — paste an address, or one-tap add a Nucleus node on the mesh.
-- **NETWORK** — nodes heard announcing; add or ignore them.
-- **NODE STATUS & INTERFACES** — rnsd health, RNode and modem73 settings.
+- **ANNOUNCE OVER RNODE / MODEM73** — the only way an announce goes out on that radio. `radio down` = it isn't attached. Path requests still work over the radios.
+- **Contact page** — tap the contact bar in a chat: address, key, path and hops, rename, clear chat log, remove.
+- **RADIOS & STATUS** — rnsd health, RNode and modem73 settings.
 
 ## Interfaces
 
@@ -42,7 +41,7 @@ the radios.
   announces on these slow radios — not ours (button or `auto` mode) and not
   ones relayed from the mesh. Path requests and path responses still work over
   them. To announce over one, use **ANNOUNCE OVER RNODE** / **ANNOUNCE OVER
-  MODEM73** on the Reticulum page.
+  MODEM73** on the **MY ADDRESS & ANNOUNCE** page.
 - **Nucleus Control** — not a link. An rnsd plugin
   (`~/.reticulum/interfaces/NucleusCtlInterface.py`, installed by `install.sh`)
   that never transmits by itself; on request it re-sends this node's stored
@@ -72,7 +71,7 @@ reticulum:
 ```
 
 Then `sudo nucleusctl apply`. The same settings are editable from the web UI at
-**RETICULUM → NODE STATUS & INTERFACES → CONFIGURE RNODE** (enable/disable, frequency,
+**RETICULUM → RADIOS & STATUS → CONFIGURE RNODE** (enable/disable, frequency,
 bandwidth, spreading factor, coding rate, TX power); **Save** writes them to
 `config.yaml` and **Apply** restarts `rnsd`. The page reads its field limits and
 the valid bandwidth list from the config schema, so they always match
@@ -91,7 +90,7 @@ are a MediumFast-equivalent profile (250 kHz / SF9 / CR4:5, ≈3.5 kbps on air).
 Pick a frequency clear of the node's Meshtastic channel.
 
 Verify: `rnstatus` shows `RNodeInterface[RNode LoRa]` as `Up` with an on-air
-rate; fire an announce (Reticulum page → **ANNOUNCE**) and watch TX/RX
+rate; press **MY ADDRESS & ANNOUNCE → ANNOUNCE OVER RNODE** and watch TX/RX
 counters grow on both nodes.
 
 ## modem73 soundmodem (analog radio)
@@ -119,29 +118,28 @@ announces across the mesh (transport is enabled on every node).
 
 ## Reticulum page
 
-The web UI's **RETICULUM** page (main menu, refreshed every 5 s) opens on your
-contacts, NomadNet-style:
+The web UI's **RETICULUM** page (main menu, refreshed every 5 s) is your contact
+list:
 
-- **me: <name> · rename** — this node's name, its lxmf.delivery address (the
-  thing to share) and the announce mode. Tap the row to rename the node (see
-  [Node name](#node-name)); the inline **ANNOUNCE** button emits one
-  `lxmf.delivery` announce over the mesh/eth0/HaLow/LAN (never the radios).
-- **ANNOUNCE OVER RNODE / MODEM73** — shown when that radio is configured. Does
-  a normal announce, then sends it on that radio only. Fails with
-  `interface ... is down` if the radio isn't attached.
 - **Contacts** — saved contacts only, most recent conversation first. Each row
-  shows `●` for an unread incoming message, the path state, and a preview of
-  the last message, plus an inline **REQ PATH** button. Tap a row to open the
+  shows `●` for an unread incoming message, whether the contact can be messaged
+  (`reachable`, `no path`, `no key`) and the last message. Tap a row to open the
   conversation.
-- **ADD CONTACT** — add by address, or one-tap from Nucleus nodes on the WiFi
-  mesh.
-- **NETWORK (n heard)** — LXMF announces heard on-air. They are kept off the
-  landing page on purpose, so a busy or internet-connected network can't flood
-  the contact list.
-- **NODE STATUS & INTERFACES** — rnsd up/down, uptime, total paths, and each
-  interface with its mode, up/down state, RX/TX totals and client count (the
-  internal shared-instance interface is hidden). Links to **CONFIGURE RNODE**
-  and **CONFIGURE MODEM73**.
+- **ADD CONTACT** — by address, one-tap from Nucleus nodes on the WiFi mesh, or
+  from LXMF announces heard on-air. Heard announces are kept off the landing page
+  on purpose, so a busy or internet-connected network can't flood the contact
+  list. They are held in memory and cleared when the daemon restarts. The page
+  doesn't refresh by itself; press **REFRESH**.
+- **MY ADDRESS & ANNOUNCE** — this node's name (tap to rename, see
+  [Node name](#node-name)), its lxmf.delivery address (the thing to share) and
+  the announce buttons. **ANNOUNCE** emits one `lxmf.delivery` announce over the
+  mesh/eth0/HaLow/LAN (never the radios). **ANNOUNCE OVER RNODE / MODEM73** is
+  shown when that radio is configured: it does a normal announce, then sends it
+  on that radio only. A radio that isn't attached is marked `radio down`, and
+  announcing over it fails with `interface ... is down`.
+- **RADIOS & STATUS** — rnsd up/down, uptime, total paths, and each interface
+  with its mode, up/down state, RX/TX totals and client count (internal
+  interfaces are hidden). Links to **CONFIGURE RNODE** and **MODEM73**.
 
 The interface and path data read straight from the running `rnsd` over its local
 control socket — the shared instance exposed by `share_instance = Yes` — so
@@ -173,10 +171,11 @@ accepts. Add one by:
   the local HTTP API and verifies its address↔key. Because that carries the key,
   a mesh-added contact is immediately messageable. This is an internal pull, not
   a shareable format.
-- **From the Network page:** tap a heard announce to add it (keyed, since the
-  announce carries the key), or **IGNORE** to drop it from the list.
+- **From announces heard on-air:** the Add Contact page also lists these; tap one
+  to add it (keyed, since the announce carries the key), or **IGNORE** to drop it
+  from the list.
 
-This node's own address to hand out is at the top of the Reticulum page.
+This node's own address to hand out is on the **MY ADDRESS & ANNOUNCE** page.
 
 Contacts are saved to `/var/lib/nucleus/rns/contacts.json`. Once a contact's
 public key is known (pulled over the mesh, carried in a path response after
@@ -191,12 +190,14 @@ auto-adds that sender as a contact.
 shows the nickname if set, otherwise the announced name, otherwise a short hash.
 
 **Conversation and contact pages.** A conversation is the message log, then a
-contact bar (`<name> · <path> · contact »`, with inline **REQ PATH**) above the
-compose box. Opening a conversation marks it read (per browser). Tap the contact
-bar for the **Contact** page: full address, nickname, announced name, key and
-path state, how it was added, last heard, and the actions **Message**,
-**Rename**, **Request path** and **Remove** (asks for confirmation). Rename and
-remove only change the local contact list; nothing is transmitted.
+contact bar (`<name> · <reachable | no path | no key> · contact »`) above the
+compose box. The bar has an inline **REQ PATH** only while the contact can't be
+messaged. Unsent text is kept separately for each conversation until the page is
+reloaded. Opening a conversation marks it read (per browser). Tap the contact bar
+for the **Contact** page: full address, nickname, announced name, key and path
+state, how it was added, last heard, and the actions **Message**, **Rename**,
+**Request path**, **Clear chat log** and **Remove** (the last two ask for
+confirmation). Rename, clear and remove are local only; nothing is transmitted.
 
 Path state (`<iface> <hops>h <age>`, or `no path`) is read from rnsd's local
 path table and emits nothing. Only **req path** transmits: one path request
@@ -206,7 +207,8 @@ for that contact.
 
 One name is used both as this node's sender name in WiFi/LoRa chat and as the
 display name in its LXMF announces (what Sideband, MeshChat and NomadNet show).
-Set it by tapping **me:** on the Reticulum page, or in `config.yaml`:
+Set it by tapping **name:** on the **MY ADDRESS & ANNOUNCE** page, or in
+`config.yaml`:
 
 ```yaml
 messaging:

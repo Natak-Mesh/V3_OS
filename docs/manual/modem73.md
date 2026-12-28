@@ -35,7 +35,7 @@ Radio setup (manual, both nodes):
 - The volume knob is the only gain software can't set. Set it with the modem73
   page (below) and leave it.
 
-## modem73 page (RETICULUM › NODE STATUS & INTERFACES › MODEM73)
+## modem73 page (RETICULUM › RADIOS & STATUS › MODEM73)
 
 | Section | Readings (target) | Settings |
 |---|---|---|
