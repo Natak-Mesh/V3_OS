@@ -6,6 +6,7 @@ Bidirectional bridge between ATAK multicast CoT and Meshtastic LoRa.
 
 TX: ATAK multicast (SA + Chat) → compress TAKPacketV2 → LoRa (portnum 257)
 RX: LoRa (portnum 257) → decompress TAKPacketV2 → ATAK multicast
+    + a copy to a TAK server on this node, if any (UDP 127.0.0.1:8087)
 
 Also relays two voice transports for openvlm-voice.py over localhost UDP
 (the bridge owns the Meshtastic radio exclusively):
@@ -57,6 +58,11 @@ CHAT_MCAST_GROUP = "224.10.10.1"
 CHAT_MCAST_PORT = 17012
 
 MCAST_IF = "br-lan"
+
+# TAK server on this node: UDP CoT input that gets a copy of LoRa-received CoT.
+# Always sent; with no server listening the kernel drops it.
+# See docs/manual/takserver.md
+TAKSERVER_COT = ("127.0.0.1", 8087)
 
 # ── LoRa config ─────────────────────────────────────────────────
 
@@ -133,6 +139,7 @@ compressor = None
 builder = None
 cot_parser = None
 mcast_send_sock = None
+takserver_sock = None  # separate: mcast_send_sock is bound to br-lan, can't reach lo
 iface = None
 my_node_num = None
 local_subnet = None  # br-lan subnet — only bridge multicast from local ATAK devices
@@ -852,6 +859,17 @@ def _inject_multicast(cot_xml):
         return None, None
 
 
+def _send_to_takserver(cot_xml):
+    """Send a copy of LoRa-received CoT to the TAK server on this node, if any.
+
+    Never raises, so a failure here can't affect the multicast path to EUDs.
+    """
+    try:
+        takserver_sock.sendto(cot_xml.encode("utf-8"), TAKSERVER_COT)
+    except Exception as e:
+        logger.warning(f"TAK server send failed: {e}")
+
+
 def onReceive(packet, interface):
     """pypubsub callback: handle all received mesh packets."""
     stats["rx_total"] += 1
@@ -977,6 +995,10 @@ def onReceive(packet, interface):
 
         # Step 3: Inject CoT XML as multicast
         group, port = _inject_multicast(cot_xml)
+
+        # Step 4: Copy to the local TAK server
+        _send_to_takserver(cot_xml)
+
         if group:
             uid, _ = _extract_uid_callsign(cot_xml)
             if uid and uid != "unknown" and uid != "?":
@@ -1599,7 +1621,7 @@ def main():
     global compressor, builder, cot_parser, mcast_send_sock, iface, local_subnet
     global voice_portnum, voice_hop_limit, voice_port_match, voice_fwd_sock
     global stream_portnum, stream_hop_limit, stream_port_match, stream_fwd_sock
-    global text_fwd_sock
+    global text_fwd_sock, takserver_sock
 
     parser = argparse.ArgumentParser(description="ATAK CoT Bridge (Stage 7)")
     parser.add_argument("--port", default=None, help="Serial port (default: auto-detect)")
@@ -1632,6 +1654,7 @@ def main():
     # ── Setup multicast sockets ──────────────────────────────
     mcast_send_sock = _setup_mcast_send_socket()
     logger.info(f"Multicast send socket ready on {MCAST_IF}")
+    takserver_sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
 
     # ── Subscribe to pypubsub BEFORE opening the radio ───────
     pub.subscribe(onReceive, "meshtastic.receive")
@@ -1790,7 +1813,8 @@ def main():
     print("  ATAK CoT Bridge — Bidirectional LoRa ↔ Multicast")
     print(f"  Radio: {radio_desc}")
     print(f"  TX: {SA_MCAST_GROUP}:{SA_MCAST_PORT} + {CHAT_MCAST_GROUP}:{CHAT_MCAST_PORT} → LoRa")
-    print(f"  RX: LoRa → multicast on {MCAST_IF}")
+    print(f"  RX: LoRa → multicast on {MCAST_IF} + "
+          f"TAK server {TAKSERVER_COT[0]}:{TAKSERVER_COT[1]}/udp")
     print(f"  Rate limit: {TX_MIN_INTERVAL}s per UID")
     print("=" * 60)
     print()

@@ -461,6 +461,16 @@ def test_firewall_tak_ports_gated_on_installed_package():
         assert m.index("ufw --force reset") < m.index(rule)
 
 
+def test_firewall_tak_cot_input_localhost_only():
+    m = rendered()[FIREWALL_PATH]
+    # UFW is first-match: the deny must precede every trusted-interface allow.
+    deny = "ufw deny in to any port 8087 proto udp"
+    assert m.index("ufw --force reset") < m.index(deny)
+    for iface in ("wlan1", "br-lan", "tailscale0"):
+        assert m.index(deny) < m.index(f"ufw allow in on {iface}\n")
+    assert "port 8087" not in m.replace(deny, "")
+
+
 MEDIAMTX_ETH0_RULES = (
     "ufw allow in on eth0 to any port 8554 proto tcp",
     "ufw allow in on eth0 to any port 8000 proto udp",

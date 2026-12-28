@@ -163,6 +163,10 @@ ufw allow in on eth0 to any port 6696 proto udp comment 'babel over ethernet'
 ufw allow in on eth0 to {{ dst }} comment 'atak multicast over ethernet'
 {% endfor %}
 {% endif %}
+# TAK server UDP CoT input: unauthenticated, for this node's cot-bridge only.
+# Must precede the interface allows below (first match wins). UFW accepts
+# loopback before these rules, so the bridge itself is unaffected.
+ufw deny in to any port 8087 proto udp comment 'tak cot input localhost only'
 ufw allow in on wlan1
 ufw allow in on br-lan
 ufw allow in on tailscale0

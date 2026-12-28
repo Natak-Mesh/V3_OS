@@ -213,6 +213,18 @@ else
     echo "==> certificateSigning already in CoreConfig — skipping"
 fi
 
+# UDP 8087 input: cot-bridge sends LoRa-received CoT here over loopback
+# (nucleus-firewall.sh blocks it from other interfaces). New installs only —
+# once CoreConfig.xml exists the server no longer reads the example file.
+if [ ! -f "$TAK/CoreConfig.xml" ]; then
+    echo "==> enable UDP 8087 input (LoRa CoT from cot-bridge)"
+    sed -i -E 's|<!-- *(<input _name="stdudp" [^>]*/>) *-->|\1|' "$CORE"
+    if ! grep -qE '^[[:space:]]*<input _name="stdudp" ' "$CORE"; then
+        echo "WARNING: could not enable the UDP 8087 input in $CORE" >&2
+    fi
+    CHANGED=1
+fi
+
 # ---- 7. webadmin client cert (offline — does not need takserver running) ----
 NEW_ADMIN=0
 if [ ! -f "$FILES/webadmin.p12" ]; then

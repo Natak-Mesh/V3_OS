@@ -78,7 +78,7 @@ skipped, so a re-run never regenerates a CA or clobbers a live server. Phases:
 | Install | `apt install ./takserver_*.deb` (apt resolves dependencies). |
 | Cert metadata | Patches `cert-metadata.sh` with the `cert.*` values. |
 | PKI | Generates root CA, intermediate CA, and the `takserver` server cert. |
-| CoreConfig | Points the truststore at the intermediate CA and injects the certificate auto-enrollment block. |
+| CoreConfig | Points the truststore at the intermediate CA and injects the certificate auto-enrollment block. New installs also get the UDP 8087 input (see [LoRa CoT](#lora-cot)). |
 | Admin cert | Creates the `webadmin` client cert (offline; skipped if it exists). |
 | Start | Enables `takserver.service`; restarts it only if this run installed the package, generated PKI or edited CoreConfig, starts it if it is down, otherwise leaves it running. |
 | Admin authorize | First install only: waits (up to 15 min) for port 8089, then authorizes `webadmin` as administrator. Re-runs skip this and do not wait. |
@@ -138,6 +138,25 @@ the local network only, but if eth0 sits on a network with public addresses
 is the weakest point — the intermediate truststore is public by design, so
 enrollment is protected only by the TAK user's password. Use strong passwords
 and disable users you don't need.
+
+## LoRa CoT
+
+`cot-bridge` sends a copy of every ATAK CoT event it receives over LoRa to UDP
+`127.0.0.1:8087`, so LoRa-only nodes show up on the server. One-way: server
+traffic is never sent to LoRa. Plain Meshtastic texts and positions are not
+included.
+
+The input is unauthenticated, so the firewall blocks 8087/udp from other
+interfaces (see [Firewall](firewall.md)). Anonymous inputs use the `__ANON__`
+group; users outside it do not see this CoT.
+
+New installs have the input enabled. On a server installed before this feature,
+stop takserver, add this line inside `<network>` in `/opt/tak/CoreConfig.xml`,
+next to the other `<input>` lines, and start it again:
+
+```xml
+<input _name="stdudp" protocol="udp" port="8087" auth="anonymous"/>
+```
 
 ## MediaMTX
 

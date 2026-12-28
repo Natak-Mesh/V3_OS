@@ -79,7 +79,8 @@ flowchart LR
 ```
 
 In the reverse direction, mesh multicast can be forwarded to `br-lan`;
-received LoRa CoT is decoded by the bridge and injected into `br-lan`.
+received LoRa CoT is decoded by the bridge and injected into `br-lan`, with a
+copy sent to a TAK server on the same node, if there is one.
 Ethernet relay has additional paths and loop-prevention constraints.
 
 | Path | Conditions and boundaries |
@@ -90,6 +91,7 @@ Ethernet relay has additional paths and loop-prevention constraints.
 | `br-lan` ↔ `eth0` | `eth0.mcast_mode: br_lan` or `mesh_relay`; `off` installs no eth0 multicast routes. |
 | `eth0` ↔ radio meshes | `mesh_relay` only; at most one relay per Ethernet segment and other wired nodes must be RF-silent on the same meshes. |
 | CoT → LoRa | `meshtastic.enabled`, `meshtastic.cot_bridge`, `meshtastic.tx_enabled`, working radio and accepted source; rate limits also apply. For relayed wired sources, configure `eth0.mcast_source_node_ids`. |
+| LoRa CoT → TAK server | One-way copy to UDP `127.0.0.1:8087`; needs a TAK server on this node with that input enabled. Server traffic is not sent to LoRa. See [TAK Server](manual/takserver.md#lora-cot). |
 
 The node raises the TTL of incoming local ATAK multicast so it can be forwarded.
 See [Ethernet mesh relay](manual/eth0-mesh-relay.md) for the complete
