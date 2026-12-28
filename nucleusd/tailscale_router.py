@@ -3,7 +3,8 @@
 Thin HTTP layer over tailscale.py. All CLI work lives in that module; this maps
 verbs to routes and translates TailscaleError to HTTP 503. Mounted under
 /api/v1/tailscale by nucleusd.api. Tailscale is intentionally outside the
-config.yaml/apply pipeline — it's on/off + tailnet switching, driven live here.
+config.yaml/apply pipeline — it's on/off + add/remove/switch tailnets, driven
+live here.
 """
 
 from __future__ import annotations
@@ -23,6 +24,10 @@ class UpBody(BaseModel):
 
 class SwitchBody(BaseModel):
     account: str = ""
+
+
+class RemoveBody(BaseModel):
+    id: str = ""
 
 
 def _handle(fn, *args):
@@ -61,3 +66,19 @@ def logout() -> dict:
 @router.post("/switch")
 def switch(body: SwitchBody) -> dict:
     return _handle(ts.switch, body.account)
+
+
+@router.post("/add")
+def add(body: UpBody | None = None) -> dict:
+    body = body or UpBody()
+    return _handle(ts.add, body.authkey or None, body.login_server or None)
+
+
+@router.post("/add/cancel")
+def cancel_add() -> dict:
+    return _handle(ts.cancel_add)
+
+
+@router.post("/remove")
+def remove(body: RemoveBody) -> dict:
+    return _handle(ts.remove, body.id)

@@ -710,6 +710,61 @@ curl -s -X POST http://localhost:8080/api/v1/modem73/save \
 
 ---
 
+## Tailscale (`/api/v1/tailscale`)
+
+Live VPN control over the `tailscale` CLI, outside the config pipeline. Any
+failure returns `503` with the reason in `detail`.
+
+### `GET /status`
+`auth_url` is the pending browser-login link, if any. `adding` is `true` while an
+add waits for login and can be cancelled.
+```bash
+curl -s http://localhost:8080/api/v1/tailscale/status
+# {"installed":true,"running":true,"state":"Running","logged_in":true,
+#  "self_ip":"100.101.102.103","tailnet":"example.com","hostname":"0042-nucleus",
+#  "peers":6,"auth_url":"","adding":false}
+```
+
+### `GET /accounts`
+Tailnets saved on this node.
+```bash
+curl -s http://localhost:8080/api/v1/tailscale/accounts
+# {"accounts":[{"id":"abc1","tailnet":"example.com","account":"alice@example.com",
+#   "active":true}]}
+```
+
+### `POST /up`, `POST /down`, `POST /logout`
+Connect, disconnect (stays logged in), or log out of the active tailnet. `/up`
+takes optional `authkey` and `login_server`.
+
+### `POST /add`
+Log in to another tailnet and keep the saved ones. Optional body: `authkey`,
+`login_server`. Without a key, open the returned `auth_url` in a browser. The
+current tailnet disconnects as soon as this is called; it is restored if the add
+fails, or after 10 minutes without a login.
+```bash
+curl -s -X POST http://localhost:8080/api/v1/tailscale/add
+# {"connected":false,"auth_url":"https://login.tailscale.com/a/..."}
+```
+
+### `POST /add/cancel`
+Drop an unfinished add and return to the previous tailnet.
+`{"cancelled":false}` means there was nothing to cancel.
+
+### `POST /switch`
+Switch to a saved tailnet. Body: `{"account": "<id>"}`.
+
+### `POST /remove`
+Forget a saved tailnet. Body: `{"id": "<id>"}`. Removing the active one switches
+to another saved tailnet first (`switched_to`), or logs out if it is the only one.
+```bash
+curl -s -X POST http://localhost:8080/api/v1/tailscale/remove \
+  -H 'Content-Type: application/json' -d '{"id":"abc1"}'
+# {"removed":"abc1","switched_to":"def4"}
+```
+
+---
+
 ## Web UI routes (not API)
 
 - `GET /` — main UI (`index.html`)
