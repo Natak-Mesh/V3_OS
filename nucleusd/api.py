@@ -233,7 +233,11 @@ def _tak_variant() -> str | None:
 
 @app.get("/api/v1/tak/status")
 def get_tak_status() -> dict:
-    """TAK Server presence + variant + service state + downloadable certs."""
+    """TAK Server presence + variant + service state + downloadable certs.
+
+    `addresses` lists where the official server's web admin can be reached
+    (empty for OpenTAKServer; see docs/manual/opentakserver.md).
+    """
     import subprocess
     variant = _tak_variant()
     unit = {"official": "takserver", "opentakserver": "opentakserver"}.get(variant)
@@ -245,7 +249,8 @@ def get_tak_status() -> dict:
     certs = sorted(p.name for p in TAK_CERT_DIR.glob("*.p12")) \
         if TAK_CERT_DIR.is_dir() else []
     return {"installed": variant is not None, "variant": variant,
-            "unit": unit, "service": service, "certs": certs}
+            "unit": unit, "service": service, "certs": certs,
+            "addresses": statusmod.reach_addrs() if variant == "official" else []}
 
 
 @app.get("/api/v1/tak/certs/{name}")

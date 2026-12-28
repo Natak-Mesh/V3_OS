@@ -120,3 +120,11 @@ Deferred until OTS has been seen running on a node:
 
 - **Boot ordering** — no drop-in holding `opentakserver.service` until the mesh
   is up (the official server has one).
+- **LoRa CoT** — `cot-bridge` already sends a copy of LoRa-received CoT to UDP
+  `127.0.0.1:8087` on every node (see [TAK Server](takserver.md#lora-cot)).
+  OTS has a matching setting (`OTS_UDP_PORT`, default 8087), but whether it
+  actually listens there and accepts this CoT is unconfirmed. The firewall
+  already blocks 8087/udp from outside the node, except over Tailscale.
+- **Other addresses on the web UI page** — the official server's page lists a
+  link per node address; the OTS page only links the address in use. To add it,
+  return `addresses` for OTS in `GET /api/v1/tak/status` and link port 8444.

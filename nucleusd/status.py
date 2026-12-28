@@ -415,6 +415,29 @@ def iface_addrs(names: tuple[str, ...] = ("wlan1", "halow0", "br-lan", "wlan0", 
     return out
 
 
+# Interfaces a client can reach this node on, with the label shown in the web UI.
+REACH_IFACES = (
+    ("br-lan", "Node Wi-Fi"),
+    ("wlan1", "Mesh"),
+    ("halow0", "HaLow mesh"),
+    ("eth0", "Ethernet"),
+    ("tailscale0", "Tailscale"),
+)
+
+
+def reach_addrs() -> list[dict]:
+    """Return [{label, ip}] — this node's IPv4 address on each link that is up."""
+    ifaces = iface_addrs(tuple(n for n, _ in REACH_IFACES))
+    out: list[dict] = []
+    for name, label in REACH_IFACES:
+        # tailscale0 is a tun device: its oper-state is UNKNOWN while working.
+        if ifaces[name].get("oper_state") not in ("UP", "UNKNOWN"):
+            continue
+        out += [{"label": label, "ip": a.split("/")[0]}
+                for a in ifaces[name]["addrs"] if ":" not in a]
+    return out
+
+
 def unit_states(units: tuple[str, ...] = ("systemd-networkd", "nucleus-mesh", "babeld", "smcroute", "hostapd")) -> dict:
     """Return {unit: active|inactive|failed|...} via systemctl is-active."""
     states: dict[str, str] = {}

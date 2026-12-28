@@ -759,11 +759,23 @@ const PAGES = {
         `<span>status <span class="${cls}">${esc(s.service)}</span></span></div>`;
       // Web admin lives on TAK's own port (8443), not the Nucleus UI. Point the
       // operator there and remind them the admin cert must be imported first.
-      head += `<div class="kv"><span>web admin ` +
-        `<b>https://${esc(host)}:8443</b></span></div>` +
+      // First link uses the host that reached this UI; the rest are the node's
+      // other live addresses, for devices on a different network.
+      const link = (h) => {
+        const url = `https://${h}:8443`;
+        return `<a href="${esc(url)}" target="_blank" rel="noopener"><b>${esc(url)}</b></a>`;
+      };
+      const others = (s.addresses || []).filter((a) => a.ip !== host);
+      head += `<div class="kv"><span>web admin ${link(host)}</span></div>` +
         `<div class="off">Import webadmin.p12 into your browser first, ` +
         `then open the web admin to manage users and certificates. ` +
-        `Client devices connect on port 8089.</div></div>`;
+        `Include https:// if you type the address. Expect a security warning, ` +
+        `then choose the webadmin certificate. ` +
+        `Client devices connect on port 8089.</div>` +
+        (others.length ? `<div class="page-title" style="padding-left:0">Other addresses</div>` +
+          others.map((a) => `<div class="kv"><span class="k">${esc(a.label)}</span>` +
+            `<span>${link(a.ip)}</span></div>`).join("") : "") +
+        `</div>`;
       items.push({ type: "content", html: head });
 
       // One download button per staged cert (webadmin.p12 + intermediate

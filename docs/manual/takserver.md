@@ -9,7 +9,7 @@ script, then administered from TAK's own web admin console.
 TAK Server or OpenTAKServer on this node (only one of them). Shown only when installed.
 
 - Status shows whether the server is running.
-- **TAK Server**: import `webadmin.p12` into your browser, then open `https://<node>:8443` to manage users.
+- **TAK Server**: import `webadmin.p12` into your browser, then click the **web admin** link to manage users. If you type the address, include `https://`.
 - **OpenTAKServer**: **OPEN OPENTAKSERVER WEB UI** (port 8444).
 - Download the certificate / truststore buttons to set up ATAK devices. Devices connect on port 8089.
 
@@ -109,9 +109,14 @@ The **TAK SERVER** page appears in the Nucleus web UI on nodes where TAK Server
 is installed (it shows "not installed" otherwise). It provides:
 
 - **Status** — the `takserver` service state.
-- **Web admin pointer** — the TAK admin console URL (`https://<node-ip>:8443`,
+- **Web admin link** — opens the TAK admin console (`https://<node-ip>:8443`,
   TAK's own port, not the Nucleus UI). Import `webadmin.p12` into your browser
-  first, then open it to manage users and certificates.
+  first, then open it to manage users and certificates. The browser shows a
+  security warning (the server uses its own CA), then asks for the certificate.
+  If you type the address, include `https://`; plain HTTP fails on this port.
+- **Other addresses** — the same link for each of the node's other links that
+  is up (node Wi-Fi, mesh, HaLow, Ethernet, Tailscale). Use the one your
+  device can reach.
 - **Download certificates** — a button per staged cert
   (`/opt/nucleus/tak-certs/`): `webadmin.p12` and the intermediate truststore,
   for pulling onto connected devices.
@@ -125,7 +130,10 @@ is installed (it shows "not installed" otherwise). It provides:
 | 8443/tcp | Web admin / WebTAK / API | Client certificate |
 | 8446/tcp | Cert enrollment | Username + password only |
 
-These ports are always reachable over the mesh, br-lan/AP and Tailscale (those
+8087/udp is also open on the server but is for this node only; see
+[LoRa CoT](#lora-cot).
+
+The ports in the table are always reachable over the mesh, br-lan/AP and Tailscale (those
 interfaces are fully trusted). On **eth0** they are opened automatically
 whenever the `takserver` package is installed: `nucleus-mesh-up.sh` checks
 `dpkg-query -W -f='${Status}' takserver` on every mesh bring-up, and the setup
@@ -146,9 +154,21 @@ and disable users you don't need.
 traffic is never sent to LoRa. Plain Meshtastic texts and positions are not
 included.
 
-The input is unauthenticated, so the firewall blocks 8087/udp from other
-interfaces (see [Firewall](firewall.md)). Anonymous inputs use the `__ANON__`
-group; users outside it do not see this CoT.
+Anonymous inputs use the `__ANON__` group; users outside it do not see this CoT.
+
+**"Unsecure connections: [8087]" alert.** The TAK web admin shows this because
+the input has no encryption or login. It is expected: TAK Server checks its own
+config, not the firewall. TAK Server listens on all interfaces, so access is
+limited by the node's firewall (see [Firewall](firewall.md)):
+
+| From | 8087/udp |
+|------|----------|
+| This node (loopback, used by `cot-bridge`) | Allowed |
+| Mesh, HaLow, br-lan/AP, eth0 | Blocked by UFW |
+| Tailscale | **Not blocked** — Tailscale's own accept rule runs before UFW, so tailnet devices allowed to reach this node can send CoT to the server |
+
+With `firewall.enabled: false` nothing blocks the port. To check the rule is
+loaded, run `sudo ufw status | grep 8087`; it should show `DENY`.
 
 New installs have the input enabled. On a server installed before this feature,
 stop takserver, add this line inside `<network>` in `/opt/tak/CoreConfig.xml`,

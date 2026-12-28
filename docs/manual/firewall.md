@@ -56,7 +56,7 @@ With the firewall enabled, the following rules are applied, in this order:
 | allow in on eth0 port 29716/29717/42671 udp | Reticulum AutoInterface over eth0 (wired/fiber peering): discovery, unicast discovery and data. Required or Reticulum peers never form over the wire. Always present. |
 | allow in on eth0 port 6696 udp | Babel over eth0 (hard-line node links). Only when `eth0.babel: true` (default off). |
 | allow in on eth0 to 239.2.3.1, 224.10.10.1, 239.255.255.0/24 | ATAK multicast over eth0. Only when `eth0.mcast_mode` is not `off` (default `off`). |
-| deny in port 8087/udp | TAK server CoT input is unauthenticated, so only this node's cot-bridge (loopback) may use it. Placed before the interface allows below. Tailscale's own chains may still accept it from the tailnet. |
+| deny in port 8087/udp | TAK server CoT input is unauthenticated, so only this node's cot-bridge (loopback) may use it. Placed before the interface allows below. Does not cover Tailscale, whose own accept rule runs before UFW. See [TAK Server](takserver.md#lora-cot). |
 | allow in on wlan1 | Trust the 802.11s mesh (WPA3-encrypted). |
 | allow in on br-lan | Trust the local wired LAN / AP bridge. |
 | allow in on tailscale0 | Trust Tailscale. |
