@@ -36,6 +36,9 @@ The reset only clears UFW's own rules. It does **not** touch:
   `nucleus_mcast_ttl`), also set up at the top of `nucleus-firewall.sh`: TTL
   raised to `mesh.mcast_ttl` on br-lan ingress, and on eth0 ingress for TTL=1
   packets when `eth0.mcast_mode` is not `off`,
+- the mesh relay's duplicate filter (`table ip nucleus_relay`), so each node
+  re-sends a multicast packet once. If it fails to load, the UFW `mesh relay`
+  rules are left out and nothing is relayed,
 - Tailscale's own firewall chains.
 
 Those live in separate nftables tables (or in Tailscale) and are unaffected.

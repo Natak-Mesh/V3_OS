@@ -63,8 +63,8 @@ sleep 15
 iw dev wlan1 set mesh_param mesh_fwding=0
 
 {% if mesh_802_ttl > 0 %}
-# 802.11s L2 TTL: hop limit for native multicast forwarding (kernel default 31
-# is far too high). mac80211 dedups via RMC. See mcast_storm_correction.md.
+# 802.11s L2 TTL. Frames go one L2 hop with mesh_fwding=0 (multi-hop is Babel +
+# smcroute at L3); this bounds them if L2 forwarding is ever on (default 31).
 iw dev wlan1 set mesh_param mesh_ttl={{ mesh_802_ttl }}
 iw dev wlan1 set mesh_param mesh_element_ttl={{ mesh_802_ttl }}
 {% endif %}

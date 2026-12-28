@@ -38,8 +38,8 @@ Both nodes need `eth0.babel: true`; the schema rejects `mesh_relay` without it.
 | `mesh_relay` | `br_lan` routes + eth0 → wlan1, wlan1 → eth0, and eth0 → halow0, halow0 → eth0 when `halow.enabled` | |
 
 The routes cover every ATAK group: 239.2.3.1 (CoT/SA), 224.10.10.1
-(discovery/GeoChat), 239.255.255.1/.2/.12 (voice). Every route is one-way,
-never back out the ingress interface (no-echo). wlan1 ↔ halow0 is never
+(discovery/GeoChat), 239.255.255.1/.2/.12 (voice). Every eth0 route is
+one-way, never back out eth0 (no-echo). wlan1 ↔ halow0 is never
 routed in any mode.
 
 The legacy key `eth0.mcast_bridge: true|false` is read as `br_lan|off`, and
@@ -102,7 +102,7 @@ is kept but has no effect outside `mesh_relay`.
 4. B receives the packet on eth0. B's TTL bump on eth0 only matches TTL 1, so
    the packet keeps TTL 7.
 5. B's smcroute forwards eth0 → br-lan, eth0 → wlan1 and eth0 → halow0
-   (TTL 6). 802.11s carries it multi-hop (RMC dedup, `mesh_ttl` limit).
+   (TTL 6). Each mesh node then re-sends it once (IP TTL limit).
 6. B's `cot-bridge` receives it on br-lan. The source is in `10.20.A.0/24`
    (from `mcast_source_node_ids`), so it passes the multicast → LoRa source
    filter and is compressed and sent over LoRa, subject to
@@ -155,7 +155,9 @@ unaffected).
 
 802.11s RMC deduplicates by (mesh source address, mesh sequence number). The
 same IP packet transmitted by two different nodes has two different mesh source
-addresses, so RMC does not drop either copy.
+addresses, so RMC does not drop either copy. The mesh relay's duplicate filter
+(`ip nucleus_relay`) does, but only on wlan1/halow0. It does not cover eth0, so
+the constraints below still apply.
 
 | Misconfiguration | Effect |
 |------------------|--------|

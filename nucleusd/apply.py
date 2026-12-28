@@ -636,6 +636,15 @@ def apply(cfg: NucleusConfig, dry_run: bool = False) -> ApplyResult:
     if cfg.mesh.enabled:
         rf.set_iface_blocked(rf.MESH_IFACE, blocked=False)
 
+    # Host firewall: restart it on its own whenever nucleus-firewall.sh changed.
+    # It is intentionally outside NET_GROUP_ORDER (so it never rides the mesh
+    # bounce and applies even with wlan1 RF-killed), so the group logic below
+    # won't touch it. Runs first: its duplicate filter must be loaded before
+    # smcroute installs the mesh relay routes.
+    if FIREWALL_UNIT in units_to_restart:
+        _restart([FIREWALL_UNIT])
+        result.units_restarted.append(FIREWALL_UNIT)
+
     if units_to_restart:
         # If any member of the network group changed, bounce the WHOLE group in a
         # fixed order — restarting only the changed unit leaves the others (babeld,
@@ -656,19 +665,11 @@ def apply(cfg: NucleusConfig, dry_run: bool = False) -> ApplyResult:
         if not (cfg.halow.enabled and rf.iface_present(HALOW_IFACE)):
             ordered = [u for u in ordered if u != HALOW_UNIT]
         _restart(ordered)
-        result.units_restarted = ordered
+        result.units_restarted += ordered
 
     # Hand eth0 from NetworkManager to networkd once networkd has its config and
     # systemd-resolved is up to carry DNS (no-op otherwise / when already done).
     result.changed += _reconcile_eth0_nm()
-
-    # Host firewall: restart it on its own whenever nucleus-firewall.sh changed.
-    # It is intentionally outside NET_GROUP_ORDER (so it never rides the mesh
-    # bounce and applies even with wlan1 RF-killed), so the group logic above
-    # won't touch it — handle it directly here.
-    if FIREWALL_UNIT in units_to_restart:
-        _restart([FIREWALL_UNIT])
-        result.units_restarted.append(FIREWALL_UNIT)
 
     # Node DNS: restart systemd-resolved when its drop-in changed (outside the
     # network group, so a DNS change never bounces the mesh).
