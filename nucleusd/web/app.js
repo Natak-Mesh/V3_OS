@@ -401,12 +401,10 @@ function mcStatusLine(s) {
 // Voice state: channel list cache for the TUI voice page.
 let VOICE_CH = null;
 
-// Tailscale page state: auth-key input draft + selected tailnet profile.
-// TS_ACCT holds the chosen dropdown label; TS_ACCT_IDS maps label -> profile id
-// (an account can be logged into multiple tailnets, so the id disambiguates).
+// Tailscale page state: auth-key input draft + the last action's error, kept
+// here because the page's 5s refresh clears the shell message line.
 let TS_AUTHKEY = "";
-let TS_ACCT = null;
-let TS_ACCT_IDS = {};
+let TS_ERR = "";
 
 // Build the frequency readout line from a /meshtastic/freq descriptor (F) and
 // the currently-selected slot. Shows the real band edges (low–high MHz) so the
@@ -960,8 +958,7 @@ const PAGES = {
     },
   },
 
-  // Tailscale (VPN): live connection control. On/off, browser-login for a new
-  // tailnet (or paste an auth key), and switch between already-authenticated
+  // Tailscale (VPN): live connection control. On/off, and add / switch / remove
   // tailnets. Outside the config pipeline — drives the tailscale CLI directly.
   tailscale: {
     title: "Tailscale",
@@ -977,8 +974,15 @@ const PAGES = {
         return { items };
       }
 
-      const state = s.running ? "connected" : (s.logged_in ? "disconnected" : "logged out");
-      const cls = s.running ? "ok" : (s.logged_in ? "warn" : "off");
+      const { d: ad } = await jget("/api/v1/tailscale/accounts");
+      const accts = (ad && ad.accounts) || [];
+      const active = accts.find((a) => a.active);
+
+      const state = s.running ? "connected"
+        : s.adding ? "adding tailnet — waiting for login"
+        : s.state === "NeedsMachineAuth" ? "waiting for admin approval"
+        : s.logged_in ? "disconnected" : "logged out";
+      const cls = s.running ? "ok" : (s.logged_in || s.adding ? "warn" : "off");
       let head = `<div class="content"><div class="kv">` +
         `<span>status <span class="${cls}">${esc(state)}</span></span></div>`;
       if (s.running) {
@@ -986,53 +990,51 @@ const PAGES = {
           `<span>ip <b>${esc(s.self_ip || "—")}</b></span>` +
           `<span>peers <b>${s.peers}</b></span></div>`;
       }
-      head += `<div id="ts-auth"></div></div>`;
-      items.push({ type: "content", html: head });
+      // Login link comes from tailscaled, so it survives the page refresh.
+      if (s.auth_url) {
+        head += `<div class="kv"><span>login: <a href="${esc(s.auth_url)}" ` +
+          `target="_blank" rel="noopener">${esc(s.auth_url)}</a></span></div>`;
+      }
+      if (TS_ERR) head += `<div class="off">${esc(TS_ERR)}</div>`;
+      items.push({ type: "content", html: head + `</div>` });
 
-      // Connect / disconnect.
-      if (s.running) {
-        items.push({ type: "button", label: "» Disconnect", onEnter: tsDown });
-      } else {
-        items.push({ type: "button",
-          label: s.logged_in ? "» Connect" : "» Connect (browser login)",
-          onEnter: tsUp });
+      // An unfinished add: only finishing it (login link) or cancelling makes sense.
+      if (s.adding) {
+        items.push({ type: "button", label: "» Cancel (return to previous tailnet)",
+          onEnter: tsCancelAdd });
+        return { items };
       }
 
-      // Join a different tailnet: paste an auth key (or leave blank + Connect
-      // above for browser login), or log out of the current one.
+      // Connect / disconnect the active tailnet.
+      if (s.running) {
+        items.push({ type: "button", label: "» Disconnect", onEnter: tsDown });
+      } else if (s.logged_in || active) {
+        items.push({ type: "button",
+          label: s.logged_in ? "» Connect" : "» Log in again", onEnter: tsUp });
+      }
+
+      // Saved tailnets: ENTER switches, the row button removes.
+      if (accts.length) {
+        items.push({ type: "content", html: `<div class="content"><div class="page-title" ` +
+          `style="padding-left:0">Tailnets</div></div>` });
+        accts.forEach((a) => items.push({ type: "button",
+          label: `${a.active ? "● " : ""}${a.tailnet || "?"} — ${a.account}` +
+            (a.active ? "  ·  active" : ""),
+          onEnter: (S) => tsSwitch(S, a),
+          action: { label: "remove", onRun: (S) => tsRemove(S, a, accts) } }));
+      }
+
+      // Add a tailnet: browser login, or an auth key to skip the browser.
       items.push(
+        { type: "content", html: `<div class="content"><div class="page-title" ` +
+          `style="padding-left:0">Add tailnet</div></div>` },
         { type: "ftext", key: "ts_authkey", label: "Auth key (optional)",
-          value: TS_AUTHKEY, onChange: (v) => TS_AUTHKEY = v },
-        { type: "button", label: "» Join with auth key", onEnter: tsUpKey },
+          value: TS_AUTHKEY, placeholder: "blank = browser login",
+          onChange: (v) => TS_AUTHKEY = v },
+        { type: "button", label: "» Add tailnet", onEnter: (S) => tsAdd(S, !!active) },
       );
       if (s.logged_in) {
         items.push({ type: "button", label: "» Log out", onEnter: tsLogout });
-      }
-
-      // Switch between already-authenticated tailnets (multiple profiles).
-      const { d: ad } = await jget("/api/v1/tailscale/accounts");
-      const accts = (ad && ad.accounts) || [];
-      if (accts.length > 1) {
-        // Label each option by tailnet + account so profiles are distinguishable
-        // even when one account is logged into several tailnets; map back to the
-        // unique profile id, which is what we send to /switch.
-        TS_ACCT_IDS = {};
-        const opts = accts.map((a) => {
-          const label = `${a.tailnet || "?"} — ${a.account}` + (a.active ? " *" : "");
-          TS_ACCT_IDS[label] = a.id;
-          return label;
-        });
-        const activeAcct = accts.find((a) => a.active) || accts[0];
-        if (!TS_ACCT || !(TS_ACCT in TS_ACCT_IDS)) {
-          TS_ACCT = opts[accts.indexOf(activeAcct)];
-        }
-        items.push(
-          { type: "content", html: `<div class="content"><div class="page-title" ` +
-            `style="padding-left:0">Switch tailnet</div></div>` },
-          { type: "fselect", key: "ts_acct", label: "Tailnet", options: opts,
-            value: TS_ACCT, onChange: (v) => TS_ACCT = v },
-          { type: "button", label: "» Switch", onEnter: tsSwitch },
-        );
       }
 
       return { items };
@@ -2799,62 +2801,58 @@ function takDownload(name) {
 }
 
 // ── Tailscale (VPN) actions ────────────────────────────────────
-// Show a browser-login URL in the page (auth slot) so an operator can complete
-// login on any device. Cleared on the next successful connect.
-function tsShowAuthUrl(url) {
-  const el = document.getElementById("ts-auth");
-  if (el) el.innerHTML = `<div class="kv"><span>login: ` +
-    `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(url)}</a></span></div>`;
+// POST one Tailscale verb and refresh the page. A failure stays on the page
+// until the next action.
+async function tsPost(S, verb, body, busy, fail) {
+  TS_ERR = "";
+  S.msg(busy);
+  const { ok, d } = await jsend("POST", "/api/v1/tailscale/" + verb, body);
+  if (!ok) TS_ERR = `${fail}: ${d.detail || "error"}`;
+  await S.reload();
+  return ok;
 }
 
-async function tsUp(S) {
-  S.msg("connecting…");
-  const { ok, d } = await jsend("POST", "/api/v1/tailscale/up", {});
-  if (!ok) return S.msg("connect failed: " + (d.detail || "error"), false);
-  if (d.auth_url) { tsShowAuthUrl(d.auth_url); return S.msg("open the login URL to authenticate", false); }
-  S.msg("connected");
-  return S.reload();
+function tsUp(S) { return tsPost(S, "up", {}, "connecting…", "connect failed"); }
+
+function tsDown(S) {
+  return tsPost(S, "down", undefined, "disconnecting…", "disconnect failed");
 }
 
-async function tsUpKey(S) {
+async function tsAdd(S, hasActive) {
+  if (hasActive && !confirm("Add a tailnet? The current one disconnects during " +
+    "login. Do this over the LAN or mesh, not over Tailscale.")) return;
   const key = (TS_AUTHKEY || "").trim();
-  if (!key) return S.msg("paste an auth key first (or use Connect for browser login)", false);
-  S.msg("joining tailnet…");
-  const { ok, d } = await jsend("POST", "/api/v1/tailscale/up", { authkey: key });
-  if (!ok) return S.msg("join failed: " + (d.detail || "error"), false);
-  TS_AUTHKEY = "";
-  if (d.auth_url) { tsShowAuthUrl(d.auth_url); return S.msg("open the login URL to authenticate", false); }
-  S.msg("connected");
-  return S.reload();
+  const ok = await tsPost(S, "add", key ? { authkey: key } : {},
+    key ? "joining tailnet…" : "getting login link…", "add failed");
+  if (ok && key) { TS_AUTHKEY = ""; return S.reload(); }
 }
 
-async function tsDown(S) {
-  S.msg("disconnecting…");
-  const { ok, d } = await jsend("POST", "/api/v1/tailscale/down");
-  if (!ok) return S.msg("disconnect failed: " + (d.detail || "error"), false);
-  S.msg("disconnected");
-  return S.reload();
+function tsCancelAdd(S) {
+  return tsPost(S, "add/cancel", undefined, "cancelling…", "cancel failed");
 }
 
-async function tsLogout(S) {
+function tsSwitch(S, a) {
+  if (a.active) return S.msg("already on this tailnet");
+  if (!confirm(`Switch to ${a.tailnet || a.account}? The current tailnet ` +
+    "disconnects.")) return;
+  return tsPost(S, "switch", { account: a.id }, "switching…", "switch failed");
+}
+
+function tsRemove(S, a, accts) {
+  // Same choice as tailscale.py remove(): the first other saved tailnet.
+  const next = accts.find((o) => o.id !== a.id);
+  const effect = !a.active ? ""
+    : next ? ` The node switches to ${next.tailnet || next.account}.`
+    : " It is the only one, so the node logs out of Tailscale.";
+  if (!confirm(`Remove ${a.tailnet || a.account} from this node?${effect} ` +
+    "You'll need to log in again to add it back.")) return;
+  return tsPost(S, "remove", { id: a.id }, "removing…", "remove failed");
+}
+
+function tsLogout(S) {
   if (!confirm("Log out of the current tailnet? You'll need an auth key or " +
     "browser login to reconnect.")) return;
-  const { ok, d } = await jsend("POST", "/api/v1/tailscale/logout");
-  if (!ok) return S.msg("logout failed: " + (d.detail || "error"), false);
-  TS_ACCT = null;
-  S.msg("logged out");
-  return S.reload();
-}
-
-async function tsSwitch(S) {
-  if (!TS_ACCT) return S.msg("pick a tailnet first", false);
-  const id = TS_ACCT_IDS[TS_ACCT];
-  if (!id) return S.msg("unknown profile", false);
-  S.msg("switching…");
-  const { ok, d } = await jsend("POST", "/api/v1/tailscale/switch", { account: id });
-  if (!ok) return S.msg("switch failed: " + (d.detail || "error"), false);
-  S.msg("switched to " + TS_ACCT);
-  return S.reload();
+  return tsPost(S, "logout", undefined, "logging out…", "logout failed");
 }
 
 // Reboot / power off the node. The API returns before the transition, after

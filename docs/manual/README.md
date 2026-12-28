@@ -96,7 +96,7 @@ Selectable item types: navigation links, action buttons, and editable fields
 | RADIOS AND INTERFACES | [Radios and Interfaces](radios.md) |
 | HALOW MESH *(only when a HaLow USB radio is plugged in)* | [HaLow Mesh](halow.md) |
 | RETICULUM | [Reticulum](reticulum.md); MODEM73 LIVE: [modem73](modem73.md) |
-| TAILSCALE (VPN) | [Tailscale](tailscale.md) — live VPN on/off + tailnet switching, outside the config pipeline (README §4). |
+| TAILSCALE (VPN) | [Tailscale](tailscale.md) — live VPN on/off + add/remove/switch tailnets, outside the config pipeline (README §4). |
 | RADIO CONFIGURATION | [Config](config.md) |
 | TAK SERVER *(optional)* | [TAK Server](takserver.md) |
 | OPENTAKSERVER *(optional)* | [OpenTAKServer](opentakserver.md#web-ui-page) |
