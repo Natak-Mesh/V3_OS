@@ -184,7 +184,7 @@ def test_refresh_keeps_scroll_position():
 
 def test_rns_direct_message_ui_wired():
     """The Reticulum landing page IS the contact list (NomadNet-style): each saved
-    contact opens a per-peer conversation and carries an inline req-path button.
+    contact opens a per-peer conversation, which offers req-path when needed.
     Pin that wiring in the static assets (no Node here)."""
     web = Path(__file__).resolve().parent.parent / "nucleusd" / "web"
     app_js = (web / "app.js").read_text()
@@ -192,9 +192,12 @@ def test_rns_direct_message_ui_wired():
     reti_block = app_js[app_js.index("  reticulum: {"):app_js.index("  rns_node: {")]
     assert "/rns/contacts" in reti_block, "landing page no longer lists contacts"
     assert 'S.go("rns_chat"' in reti_block, "contact row no longer opens a conversation"
-    # Explicit path discovery stays operator-triggered, inline on the row.
-    assert "onRun: (S) => rnsRequestPath(S, c.lxmf_hash)" in reti_block, \
-        "req-path button no longer inline on the contact row"
+    # Path discovery stays operator-triggered, and only where it is needed: in
+    # the conversation, when the contact can't be messaged yet.
+    assert "rnsRequestPath" not in reti_block, "req-path back on the landing page"
+    chat_block = app_js[app_js.index("  rns_chat: {"):app_js.index("  rns_contact: {")]
+    cond = chat_block.index('if (reach !== "reachable")')
+    assert cond < chat_block.index("rnsRequestPath(S, peer)"), "req-path not conditional"
     assert "rns_chat:" in app_js, "conversation page missing"
     assert "function rnsSend" in app_js, "RNS send handler removed"
     assert "function rnsAddHash" in app_js, "add-by-destination-hash not wired"
@@ -206,25 +209,81 @@ def test_rns_direct_message_ui_wired():
 
 
 def test_rns_landing_shows_only_saved_contacts():
-    """Heard announces must NOT be listed on the landing page: an internet-
-    connected rnsd could flood it. Only a count + link to the Network page."""
+    """The landing page is contacts plus three links. Heard announces must NOT be
+    listed there (an internet-connected rnsd could flood it), nor node identity
+    and announce buttons, which used to push the contacts down."""
     web = Path(__file__).resolve().parent.parent / "nucleusd" / "web"
     app_js = (web / "app.js").read_text()
     reti_block = app_js[app_js.index("  reticulum: {"):app_js.index("  rns_node: {")]
-    assert "rnsHeardAdd" not in reti_block, "heard announces listed on the landing page"
-    assert "heard.forEach" not in reti_block, "heard announces listed on the landing page"
-    assert 'to: "rns_heard"' in reti_block, "no link to the Network page"
-    assert 'to: "rns_add"' in reti_block and 'to: "rns_node"' in reti_block
+    for gone in ("rnsHeardAdd", "/rns/heard", "rnsAnnounce", "rnsSetMyName"):
+        assert gone not in reti_block, gone
+    for page in ("rns_add", "rns_me", "rns_node"):
+        assert f'to: "{page}"' in reti_block, page
 
 
-def test_rns_landing_has_my_name_and_announce():
-    """My name (renamable) + announce live in the landing-page header."""
+def test_rns_add_page_has_all_three_ways():
+    """By address, on the mesh and heard announces share one page; the separate
+    Network page is gone."""
     web = Path(__file__).resolve().parent.parent / "nucleusd" / "web"
     app_js = (web / "app.js").read_text()
-    reti_block = app_js[app_js.index("  reticulum: {"):app_js.index("  rns_node: {")]
-    assert "rnsSetMyName(S, me)" in reti_block, "no rename-me on the landing page"
-    assert "onRun: rnsAnnounce" in reti_block, "no announce on the landing page"
+    page = app_js[app_js.index("  rns_add: {"):app_js.index("  rns_chat: {")]
+    for wired in ("rnsAddHash", "rnsAddMesh(S, p.card)", "rnsHeardAdd(S, x.lxmf_hash",
+                  "rnsHeardDelete(S, x.lxmf_hash"):
+        assert wired in page, wired
+    assert "rns_heard" not in app_js, "separate Network page is back"
+
+
+def test_rns_me_page_has_my_name_and_announce():
+    """My name (renamable), address and every announce button share one page; a
+    radio that is down is marked."""
+    web = Path(__file__).resolve().parent.parent / "nucleusd" / "web"
+    app_js = (web / "app.js").read_text()
+    page = app_js[app_js.index("  rns_me: {"):app_js.index("  rns_add: {")]
+    assert "rnsSetMyName(S, me)" in page and "m.address" in page
+    assert "onEnter: rnsAnnounce " in page and "rnsAnnounceOn(S, key, label)" in page
+    assert "radio down" in page, "down radios no longer marked"
     assert '"/api/v1/messaging/name"' in app_js, "rename not wired to the name API"
+
+
+def test_back_restores_page_params():
+    """Regression: BACK dropped the page params, so contact page -> conversation
+    showed "no peer selected". The nav stack must carry them."""
+    web = Path(__file__).resolve().parent.parent / "nucleusd" / "web"
+    cli_js = (web / "cli.js").read_text()
+    assert "state.stack.push({ page: state.page, params: state.params })" in cli_js
+    assert "go(prev.page, false, prev.params)" in cli_js
+    # As a bare listener, back() would take the click event as its target page.
+    assert 'cBack.addEventListener("click", () => back())' in cli_js
+
+
+def test_navigation_wins_over_a_running_refresh():
+    """Regression: opening a page while the previous one was refreshing skipped
+    the new page's build and drew the old page's rows under the new title."""
+    web = Path(__file__).resolve().parent.parent / "nucleusd" / "web"
+    cli_js = (web / "cli.js").read_text()
+    assert "if (isRefresh && (state.building || state.editing)) return;" in cli_js
+    assert cli_js.count("if (seq !== state.buildSeq) return;") == 2
+
+
+def test_rns_node_hides_internal_interfaces():
+    """Regression: rnsd reports name "Shared Instance[rns/default]" with
+    short_name "Reticulum", so filtering on short_name left the row visible."""
+    web = Path(__file__).resolve().parent.parent / "nucleusd" / "web"
+    app_js = (web / "app.js").read_text()
+    page = app_js[app_js.index("  rns_node: {"):app_js.index("  rns_rnode: {")]
+    assert '!(i.name || "").startsWith("Shared Instance[")' in page
+    assert '!(i.name || "").startsWith("NucleusCtlInterface[")' in page
+
+
+def test_rns_draft_is_per_conversation():
+    """Regression: one shared draft put text typed for one contact into another
+    contact's compose box."""
+    web = Path(__file__).resolve().parent.parent / "nucleusd" / "web"
+    app_js = (web / "app.js").read_text()
+    chat_block = app_js[app_js.index("  rns_chat: {"):app_js.index("  rns_contact: {")]
+    assert 'value: RNS_DRAFTS[peer] || ""' in chat_block
+    assert "onChange: (v) => RNS_DRAFTS[peer] = v" in chat_block
+    assert "RNS_DRAFT " not in app_js and "RNS_DRAFT;" not in app_js
 
 
 def test_rns_contact_admin_lives_on_contact_page():
@@ -240,6 +299,7 @@ def test_rns_contact_admin_lives_on_contact_page():
     contact_block = app_js[app_js.index("  rns_contact: {"):app_js.index("  voice: {")]
     assert "rnsRename(S, peer" in contact_block, "rename not on the contact page"
     assert "rnsRemove(S, peer" in contact_block, "remove not on the contact page"
+    assert "rnsClearChat" not in chat_block and "rnsClearChat(S, peer" in contact_block
     for gone in ("rns_nodes:", "rns_edit:", "rns_ifaces:"):
         assert gone not in app_js, f"obsolete page {gone} still defined"
 

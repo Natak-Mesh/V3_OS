@@ -16,9 +16,10 @@
     items: [],        // resolved item model for the current page
     sel: 0,           // cursor index into `items`
     editing: false,   // true while a field row is in edit mode
-    stack: [],        // nav history for BACK
+    stack: [],        // nav history for BACK: [{page, params}]
     timer: null,      // dynamic-refresh interval id
-    building: false,  // guards overlapping builds
+    building: false,  // guards overlapping refreshes
+    buildSeq: 0,      // newest build; an older one finishing late is discarded
     stickJump: false, // one-shot: force stickBottom pages to the newest line
     help: false,      // ? panel open on the current page
   };
@@ -110,8 +111,9 @@
     // Navigate to another page, optionally passing params (read as
     // state.params in the target page's build()).
     go(pageKey, params = null) { return go(pageKey, true, params); },
-    // Pop to the previous page (same as the Back control).
-    back() { return back(); },
+    // Pop to the previous page (same as the Back control), or with a page key,
+    // back past everything opened since that page.
+    back(to = null) { return back(to); },
   };
   window.__shell = S;
 
@@ -301,12 +303,15 @@
   // ── Build (fetch a page's item model) ────────────────────────
   async function build(isRefresh) {
     const page = PAGES[state.page];
-    if (!page || state.building) return;
-    // Never rebuild under the cursor mid-edit on a dynamic refresh.
-    if (isRefresh && state.editing) return;
+    if (!page) return;
+    // Never rebuild under the cursor mid-edit on a dynamic refresh. Only
+    // refreshes yield to a running build: navigation must always build its page.
+    if (isRefresh && (state.building || state.editing)) return;
+    const seq = ++state.buildSeq;
     state.building = true;
     try {
       const model = await page.build(state.params);
+      if (seq !== state.buildSeq) return;  // navigated away meanwhile
       const prevSel = state.sel;
       state.items = model.items || [];
       if (!isRefresh) {
@@ -318,9 +323,10 @@
       }
       render(isRefresh);
     } catch (e) {
+      if (seq !== state.buildSeq) return;
       view.innerHTML = `<div class="content off">page error: ${escHtml(e.message)}</div>`;
     } finally {
-      state.building = false;
+      if (seq === state.buildSeq) state.building = false;
     }
   }
 
@@ -338,7 +344,7 @@
     // Tear down the page we're leaving (close sockets, etc.).
     const leaving = PAGES[state.page];
     if (leaving && leaving.onLeave) { try { leaving.onLeave(S); } catch (e) {} }
-    if (push && pageKey !== state.page) state.stack.push(state.page);
+    if (push && pageKey !== state.page) state.stack.push({ page: state.page, params: state.params });
     state.page = pageKey;
     state.params = params;
     state.sel = 0;
@@ -346,17 +352,20 @@
     state.help = false;
     stopTimer();
     await build(false);
+    if (state.page !== pageKey) return;  // navigated on while building
     startTimer();
     // Spin up the page we're entering (open sockets, subscribe, etc.).
     const entering = PAGES[state.page];
     if (entering && entering.onEnter) { try { entering.onEnter(S); } catch (e) {} }
   }
 
-  function back() {
+  function back(to = null) {
     if (state.editing) { commitEdit(); return; }
     if (state.help) { state.help = false; render(true); return; }
-    const prev = state.stack.pop();
-    go(prev || "home", false);
+    let prev = state.stack.pop();
+    while (to && prev && prev.page !== to) prev = state.stack.pop();
+    if (prev) go(prev.page, false, prev.params);
+    else go("home", false);
   }
 
   // ── Cursor + activation ──────────────────────────────────────
@@ -447,7 +456,7 @@
 
   // ── Controls: buttons + keyboard + hold-to-repeat ────────────
   cEnter.addEventListener("click", activate);
-  cBack.addEventListener("click", back);
+  cBack.addEventListener("click", () => back());
   if (cHelp) cHelp.addEventListener("click", toggleHelp);
 
   // Hold-to-repeat on ▲ ▼ so long lists don't need many taps.
