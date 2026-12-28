@@ -12,9 +12,9 @@ Nucleus web UI can run side by side.
 ## Prerequisites
 
 - The official TAK Server is **not** installed (`/opt/tak` absent).
-- `tak.variant: opentakserver` in `/etc/nucleus/config.yaml`. On an existing
-  node the `tak:` block may not exist (`install.sh` only seeds `config.yaml`
-  when absent) — add it by hand:
+- `tak.variant: opentakserver` in `/etc/nucleus/config.yaml`. The `tak:`
+  block is already there with `variant: none` (`nucleusctl apply` adds it if
+  missing); change that line:
 
   ```yaml
   tak:
@@ -72,7 +72,6 @@ When OTS is installed (`/etc/systemd/system/opentakserver.service` exists) the
 Nucleus main menu shows **OPENTAKSERVER**. The page shows:
 
 - **Server / status** — `OpenTAKServer` and the `opentakserver` service state
-
 - **Web UI link** — `https://<host>:8444`, built from the address used to reach
   the Nucleus UI, plus an **OPEN OPENTAKSERVER WEB UI** button.
 - **Download truststore** — `truststore-root.p12`, staged in
@@ -100,8 +99,8 @@ upgrade, re-run `sudo nucleus-ots-fixup.sh`.**
 
 All are reachable over the mesh, br-lan/AP and Tailscale (trusted
 interfaces). On **eth0**, 8444/8443/8446/8089/8883/8322/1936 are opened
-whenever `opentakserver.service` is enabled (checked by `nucleus-mesh-up.sh` on
-every mesh bring-up, open to any source). **8082 is never opened on eth0.**
+whenever `opentakserver.service` is enabled (checked by `nucleus-firewall.sh`
+each time `nucleus-firewall.service` runs, open to any source). **8082 is never opened on eth0.**
 
 ## Files
 

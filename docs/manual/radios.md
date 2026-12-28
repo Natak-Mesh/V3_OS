@@ -21,14 +21,14 @@ Turn each radio on or off, and see the network interfaces.
 
 | Radio | What "off" does | Persistence |
 |-------|-----------------|-------------|
-| **Wi-Fi mesh** (wlan1) | rfkill-blocks phy1 and stops `nucleus-mesh` / `babeld` / `smcroute`. The node leaves the 802.11s mesh. | **Persists across reboots** — stored as `mesh.enabled` in `config.yaml`. |
+| **Wi-Fi mesh** (wlan1) | rfkill-blocks phy1 and stops `nucleus-mesh`. The node leaves the 802.11s mesh. `babeld` / `smcroute` stop too unless HaLow (`halow.enabled`, on by default) or a wired node link still needs them. | **Persists across reboots** — stored as `mesh.enabled` in `config.yaml`. |
 | **Meshtastic** (LoRa) | **Receive-only**: the radio stays powered and keeps receiving, but never transmits. CoT, text, voice, stream and heartbeat LoRa TX are all gated off. | **Persists across reboots** — stored as `meshtastic.tx_enabled`. |
 | **Access point** (wlan0) | rfkill-blocks phy0 and stops `hostapd`. | **Live only** — **always resets to ON at the next reboot** (a lockout-recovery path). |
 | **eth0 DHCP server** | Off (default): eth0 is a DHCP client (`eth0.mode: wan`). On: eth0 takes static `10.10.<id>.1` and serves DHCP (`eth0.mode: lan`). Never turn on with a router on the cable. | **Persists across reboots** — stored as `eth0.mode`. |
 
 The RNode LoRa radio is controlled separately on the [Reticulum](reticulum.md)
 page (`reticulum.rnode_enabled`), not here. The optional Wi-Fi HaLow radio is
-enabled/disabled on its own [HaLow Mesh](halow.md) page (`halow.enabled`), which
+enabled/disabled on its own [HaLow](halow.md) page (`halow.enabled`), which
 appears only when the radio is plugged in.
 
 ## Interfaces

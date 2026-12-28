@@ -1,7 +1,9 @@
 # Meshtastic Radio page
 
 Configure the local Meshtastic LoRa radio and align its channel with peers, and
-use it as a regular Meshtastic node (CHATS / NODES / POSITIONS).
+use it as a regular Meshtastic node. The page is a menu: **CHATS**, **NODES**,
+**POSITIONS**, **RADIO CONFIGURATION**, **SET CHANNEL**, **PRESENCE HEARTBEAT**
+and **CoT TX RATE LIMIT**.
 
 ## Quick help
 
@@ -52,21 +54,21 @@ A status line shows: radio `detected` / `not detected`, CoT bridge
 > receiving but never transmits. This is separate from the channel/radio
 > configuration below.
 
-A colour legend applies to the config fields below:
+Colours of the fields on the RADIO CONFIGURATION page:
 - **Blue (accent)** — channel identity; must match across nodes to communicate.
 - **Amber (warn)** — this node only; does not affect interoperability.
 
-## Radio configuration (collapsible)
+## Radio configuration
 
-Toggle **Radio configuration** to expand. **Read config from radio** loads the
-current settings into the editable fields:
+**RADIO CONFIGURATION** shows the last settings read from the radio. **Read config
+from radio** refreshes them:
 
 | Field | Notes |
 |-------|-------|
 | Long name | Owner long name (max 39). |
 | Short name | Owner short name (max 4). |
 | Modem preset | LONG_FAST … SHORT_TURBO. |
-| Freq slot (0=auto) | 0–104. |
+| Freq slot (0=auto) | 0 up to the number of slots the region and preset allow (104 for US at 250 kHz). The line below it shows the resulting slot and frequency band in MHz, updated as you edit. |
 | Channel name | Blue — channel identity (max 11). |
 | Encryption key | Blue — `keep` / `random` / `default` / `none`. |
 | Region | Blue — regulatory region. |
@@ -77,22 +79,27 @@ current settings into the editable fields:
 - **Apply to radio** — writes the changes; the radio reboots (~30–120s).
   Changing the encryption key prompts for confirmation (peers can't communicate
   until they receive the new channel URL).
-- **Channel URL** field + **Import channel URL** — apply a pasted channel URL.
-- **Show QR code** — renders the current channel URL as a QR for another radio
-  to scan.
 
-## Join a peer's Meshtastic channel
+## Set channel
 
-**Query Nucleus peers for Meshtastic channels** asks other Nucleus devices over
+- **SHARE CHANNEL** — this node's channel URL and its QR code, for another radio to
+  scan. If it is empty, read the config from the radio first.
+- **APPLY CHANNEL URL** — paste a channel URL and apply it; the radio reboots.
+- **JOIN PEER CHANNEL** — copy the channel of another Nucleus node, see below.
+
+### Join a peer's channel
+
+**Query Nucleus peers for channels** asks other Nucleus devices over
 the wifi mesh for their Meshtastic configs and compares each to this node's:
 
 | Column | Meaning |
 |--------|---------|
 | Nucleus IP | Peer's mesh IP (or `unreachable / no Meshtastic config`). |
-| Channel / Key / Region / Preset / Slot | Peer value, green if it matches this node, else amber. |
-| Match | `match`, `differs`, or a **Join** button. |
+| Channel / Key / Region / Preset / Slot | Peer value, green if it matches this node, else grey. |
+| Match | `match` or `differs`. |
 
-**Join** copies the peer's channel name, key, region, preset and frequency slot
+Each peer that differs and shares a channel URL gets a **Join** button below the
+table. **Join** copies the peer's channel name, key, region, preset and frequency slot
 to this radio (role, TX power and hop limit are untouched); the radio reboots.
 
 ## Presence heartbeat

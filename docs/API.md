@@ -1,6 +1,7 @@
 # Nucleus V3 OS — HTTP API
 
-Reference for every HTTP endpoint the node serves. Current version: **0.8.0**.
+Reference for every HTTP endpoint the node serves. The running version is
+reported by `GET /api/v1/version`; version numbers in the examples are samples.
 
 ## API use 
 
@@ -17,8 +18,17 @@ do from a script or the command line.
 machine on the mesh use `http://10.20.<id>.1` or `http://10.20.1.<id>` (nginx
 listens on port 80 and forwards to nucleusd on 8080). This node is id 42.
 
-**No login.** There is no auth token; access is controlled by being on the
-network. Don't expose it to the open internet.
+**Login.** There is no auth token. Requests from Wi-Fi mesh addresses (`10.20.1.x`),
+this node's own AP (br-lan), Tailscale or the node itself need no login. Any other
+source (eth0, HaLow `10.30.1.x`, another node's AP clients) needs HTTP Basic auth
+on ports 80/443 (`web.user` / `web.password`, e.g.
+`curl -u admin:<password> http://<eth0-ip>/api/v1/version`). With
+`web.eth0_access: false`, ports 80/443 are closed on eth0. Port 8080 has no login
+and is not open on eth0. Don't expose the node to the open internet.
+
+**Cross-origin writes are refused.** A `POST`/`PUT`/`PATCH`/`DELETE` whose
+`Origin` header names another host gets `403`. `curl` and scripts send no
+`Origin` and are unaffected.
 
 **Talking to it.** Every endpoint speaks JSON. The tool in the examples is
 `curl`:
@@ -28,7 +38,7 @@ network. Don't expose it to the open internet.
 - `POST`/`PUT` change something; send a JSON body with
   `-H 'Content-Type: application/json' -d '{...}'`.
 
-Try this first — it should print `{"version":"0.8.0"}`:
+Try this first — it prints the running version:
 
 ```bash
 curl -s http://localhost:8080/api/v1/version
@@ -42,8 +52,8 @@ these are always in sync with the running build:
 - Interactive "try it" UI: `http://localhost:8080/docs`
 - Raw machine-readable spec: `http://localhost:8080/openapi.json`
 
-**HTTP status codes you'll see:** `200` ok · `400` bad input · `404` not
-ready · `409` busy (radio in use) · `422` config failed validation · `503`
+**HTTP status codes you'll see:** `200` ok · `400` bad input · `403`
+cross-origin write refused · `404` not found / not ready · `409` busy (radio in use) · `422` config failed validation · `503`
 a backend daemon (messaging/voice) isn't running · `500` other error.
 
 ---
@@ -56,18 +66,20 @@ Served directly by `nucleusd`. Always available.
 Running OS version.
 ```bash
 curl -s http://localhost:8080/api/v1/version
-# {"version":"0.8.0"}
+# {"version":"0.27.1"}
 ```
 
 ### `GET /api/v1/config`
-Full validated config plus a `_derived` block of computed values.
+Full validated config plus a `_derived` block of computed values. `web.password`
+is returned blank.
 ```bash
 curl -s http://localhost:8080/api/v1/config
 ```
 
 ### `PUT /api/v1/config`
 Validate and save a **complete** replacement config. Does *not* apply it (see
-`/apply`). Returns `422` if the body fails validation.
+`/apply`). Returns `422` if the body fails validation. A blank or missing
+`web.password` keeps the stored one.
 ```bash
 curl -s -X PUT http://localhost:8080/api/v1/config \
   -H 'Content-Type: application/json' -d @config.json
@@ -133,23 +145,31 @@ unknown). `mesh.rf_mismatch` is `true` when the live wlan1 radio disagrees with
 `mesh.enabled` (e.g. enabled in config but still rfkill-blocked — apply or
 reboot), `false` when they agree, `null` if either is unknown; the MESH
 CONNECTIONS page alerts on it. `eth0_dhcp.on` is `true` when eth0 serves DHCP
-(`eth0.mode: lan`). `mesh`, `meshtastic` and `eth0_dhcp` are `persistent`
+(`eth0.mode: lan`). `halow` adds `enabled` (config), `present` (radio plugged in),
+the S1G `channel` / `bandwidth_mhz` / `freq_mhz` and the `service` state.
+`mesh`, `halow`, `meshtastic` and `eth0_dhcp` are `persistent`
 (config-backed); `ap` is live only and resets ON at boot. All best-effort —
 `radios` is `null` if it can't be read.
 ```bash
 curl -s http://localhost:8080/api/v1/status | jq .radios
 # {"mesh":{"on":true,"rf_blocked":false,"rf_mismatch":false,"persistent":true},
+#  "halow":{"on":false,"enabled":true,"present":false,"channel":27,"bandwidth_mhz":1,
+#    "freq_mhz":915.5,"service":"inactive","persistent":true},
 #  "meshtastic":{"on":true,"receive_only":false,"daemon":"active","persistent":true},
 #  "ap":{"on":true,"rf_blocked":false,"hostapd":"active","persistent":false},
 #  "eth0_dhcp":{"on":false,"persistent":true}}
 ```
 
 ### `GET /api/v1/update/check`
-Compare installed version against the git remote.
+Compare installed version against the git remote. `checkout` is the version in the
+local repo; `install_pending` is `true` when it differs from the running one.
+`offline` is `true` for most fetch failures, including missing git credentials;
+`error` holds the git message.
 ```bash
 curl -s http://localhost:8080/api/v1/update/check
-# {"installed":"0.8.0","available":"0.8.0","behind":0,"dirty":false,
-#  "offline":false,"local_head":"18f28e1","remote_head":"18f28e1","error":null}
+# {"installed":"0.27.1","available":"0.27.1","behind":0,"dirty":false,
+#  "offline":false,"local_head":"18f28e1","remote_head":"18f28e1",
+#  "checkout":"0.27.1","install_pending":false,"error":null}
 ```
 
 ### `POST /api/v1/update/start`
@@ -193,8 +213,29 @@ curl -s -X POST http://localhost:8080/api/v1/rf/ap \
 The **mesh** (wlan1) and **Meshtastic TX** radios are config-backed instead:
 toggle them with `PUT /api/v1/config` (`mesh.enabled` / `meshtastic.tx_enabled`)
 + `POST /api/v1/apply`. Live per-radio state is in `GET /api/v1/status` under
-`radios` (below). See the [Radios](manual/radios.md) manual page.
+`radios` (above). See the [Radios](manual/radios.md) manual page.
 
+### `GET /api/v1/tak/status`
+Which optional TAK server is installed, its service state and the certificates
+staged for download. `variant` is `official`, `opentakserver` or `null`.
+`addresses` lists the node addresses where the official server's web admin can be
+reached (empty for OpenTAKServer).
+```bash
+curl -s http://localhost:8080/api/v1/tak/status
+# {"installed":true,"variant":"official","unit":"takserver","service":"active",
+#  "certs":["truststore-0042-nucleus-ca.p12","webadmin.p12"],
+#  "addresses":[{"label":"Node Wi-Fi","ip":"10.20.42.1"}, ...]}
+```
+
+### `GET /api/v1/tak/certs/{name}`
+Download one `.p12` listed in `certs`. `404` if it isn't staged.
+
+### `POST /api/v1/portal/choice`, `POST /api/v1/portal/choice/take`
+Used by the captive-portal landing page (`ap.portal`). `choice` records the button
+a phone tapped in Android's sign-in window, body `{"target":"ui"}` or
+`{"target":"web"}` (`400` otherwise). `take` returns that phone's choice once and
+clears it: `{"target":"ui"}` or `{"target":null}`. Keyed by client IP, in memory
+only.
 
 ### `GET /api/v1/manual/{page}`
 
@@ -269,6 +310,18 @@ curl -s http://localhost:8080/api/v1/meshtastic/config
 #     "psk_fingerprint":"4baadb65"}],
 #   "channel_name":"Natak","psk_fingerprint":"4baadb65","read_at":1789807215},
 #  "busy":false}
+```
+
+### `GET /freq`
+Frequency of a region / preset / channel name / slot selection. Calculated only;
+does not touch the radio. Query: `region`, `preset`, `name`, `slot` (`0` = auto).
+`low_mhz` / `high_mhz` are `null` if the slot is out of range.
+```bash
+curl -s 'http://localhost:8080/api/v1/meshtastic/freq?region=US&preset=SHORT_FAST&name=Natak&slot=0'
+# {"region":"US","modem_preset":"SHORT_FAST","channel_name":"Natak",
+#  "bandwidth_khz":250.0,"freq_start_mhz":902.0,"num_slots":104,
+#  "configured_slot":0,"auto":true,"resolved_slot":69,
+#  "low_mhz":919.0,"high_mhz":919.25}
 ```
 
 ### `GET /config/op-status`
@@ -434,10 +487,10 @@ socket as `{"event":"rns_message","message":{...}}`. Use this instead of polling
 
 ### Reticulum direct messages (`/api/v1/messaging/rns/...`)
 Per-contact one-to-one LXMF messages over `rnsd`, distinct from the broadcast
-WiFi/LoRa log above. Off unless `messaging.rns.enabled`; endpoints then return
-empty/`disabled` cleanly rather than erroring.
+WiFi/LoRa log above. On by default (`messaging.rns.enabled`); when off, the read
+endpoints return empty/`disabled` rather than erroring.
 
-Contacts are **explicit** — there is no flooded announce. A contact is identified
+Contacts are **explicit** — hearing an announce does not add one. A contact is identified
 by its **lxmf.delivery destination hash** (the standard Reticulum/LXMF address,
 32 hex chars). The normal way to add one is by that hash alone — keyless and
 out-of-band, transmitting nothing. Nucleus nodes can also be pulled over the WiFi
@@ -450,7 +503,7 @@ persisted.
   "name":"<node name>","announce_mode":"auto"}`. `address` is this node's lxmf.delivery destination
   hash — the thing to share.
 - `GET /rns/contacts` — known contacts:
-  `{"ok":true,"contacts":[{"lxmf_hash":"...","pubkey":"...","name":"","
+  `{"ok":true,"contacts":[{"lxmf_hash":"...","pubkey":"...","name":"",
   "announced_name":"0009-nucleus","id":9,"source":"hash","added":<ts>,
   "last_seen":<ts|null>}]}`. `source` is the provenance (`hash`/`mesh`/`inbound`).
   `name` is the local nickname; `announced_name` is the peer's LXMF display name.
@@ -491,10 +544,18 @@ persisted.
   **one** path request for the contact over every RNS interface; does not retry.
   Returns `{"ok":true,"requested":true,"path":{...}}`. With announces off this is
   the only way a contact becomes reachable. `400` if the lane is down.
+- `GET /rns/heard` — `lxmf.delivery` announces heard, not yet contacts:
+  `{"ok":true,"heard":[{"lxmf_hash":...,"announced_name":...,"pubkey":...,
+  "first_heard":<ts>,"last_heard":<ts>,"count":<n>}]}`. In memory, cleared when the
+  daemon restarts.
+- `POST /rns/heard/{dest}/add` — save a heard announce as a contact. Transmits
+  nothing.
+- `DELETE /rns/heard/{dest}` — drop it from the heard list.
 - `GET /rns/latest` — newest message per peer, for contact-list previews:
   `{"ok":true,"latest":{"<hash>":{"peer":...,"text":...,"ts":...,"direction":"in"|"out","state":...}}}`.
 - `GET /rns/messages?peer=<hash>&since=<ts>` — conversation history (omit `peer`
   for all peers merged).
+- `DELETE /rns/messages?peer=<hash>` — clear one conversation; the contact is kept.
 - `POST /rns/messages` — send a DM. Body `{"dest":"<lxmf hash>","text":"..."}`.
   A send **never** announces or requests a path on its own (LPI). It `400`s with
   `no path to contact — request a path first` when no path is known — request one
@@ -769,6 +830,7 @@ curl -s -X POST http://localhost:8080/api/v1/tailscale/remove \
 
 - `GET /` — main UI (`index.html`)
 - `GET /voice` — voice UI page (`voice.html`)
+- `GET /portal` — captive-portal landing page (`portal.html`)
 - everything else under `/` — static assets
 
 ---

@@ -3,6 +3,10 @@
 Status: **IMPLEMENTED** and merged to `main`. This file is the design record;
 operator docs live in [manual/radios.md](manual/radios.md).
 
+**Changed since:** `mesh.enabled: false` now always stops only `nucleus-mesh`.
+`babeld` and `smcroute` keep running while HaLow or a wired node link needs them.
+The design below predates this.
+
 **Progress**
 - ✅ Phase 0 — network-apply re-run fixes B/C/D (see below). Done, tested,
   deployed to node 0042, verified live.
@@ -36,7 +40,7 @@ there is **no "kill all" master switch**. The switches differ in persistence:
 
 RNode keeps its existing `reticulum.rnode_enabled`; not in scope here.
 
-## Current state (live node, 0042-nucleus)
+## State before this work (node 0042)
 
 | Radio | Interface / phy | Controlled today by |
 |-------|-----------------|---------------------|
