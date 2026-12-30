@@ -461,7 +461,8 @@ class MessagingService:
         if cmd == "rns_contacts":
             return self._rns_contacts_list()
         if cmd == "rns_history":
-            return self._rns_history(req.get("peer"), float(req.get("since", 0) or 0))
+            return self._rns_history(req.get("peer"), float(req.get("since", 0) or 0),
+                                     int(req.get("limit", 0) or 0))
         if cmd == "rns_latest":
             if not (self.rns_enabled and self._rns_store):
                 return {"ok": True, "latest": {}}
@@ -681,10 +682,25 @@ class MessagingService:
                                            learned.get("announced_name", ""))
         return res
 
-    def _rns_history(self, peer, since: float) -> dict:
+    # The reply is one UDP datagram (max 65507 bytes); a bigger one is never
+    # sent and the caller times out. Leave room for the envelope.
+    HISTORY_MAX_BYTES = 60000
+
+    def _rns_history(self, peer, since: float, limit: int = 0) -> dict:
+        """Newest messages (oldest first): at most ``limit`` (0 = no limit), and
+        never more than fits in one reply."""
         if not (self.rns_enabled and self._rns_store):
             return {"ok": True, "messages": []}
-        return {"ok": True, "messages": self._rns_store.history(peer, since)}
+        msgs = self._rns_store.history(peer, since)
+        if limit > 0:
+            msgs = msgs[-limit:]
+        size, start = 0, len(msgs)
+        while start > 0:
+            size += len(json.dumps(msgs[start - 1])) + 2
+            if size > self.HISTORY_MAX_BYTES:
+                break
+            start -= 1
+        return {"ok": True, "messages": msgs[start:]}
 
     def _rns_send(self, dest: str, text: str) -> dict:
         if not (self.rns_enabled and self._rns_lane and self._rns_lane.started):

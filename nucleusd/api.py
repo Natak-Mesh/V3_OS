@@ -213,6 +213,13 @@ def get_status() -> dict:
     return statusmod.collect()
 
 
+@app.get("/api/v1/home")
+def get_home() -> dict:
+    """Home screen: one row per node + one line per conversation. Marks nothing read."""
+    from . import home as homemod
+    return homemod.collect()
+
+
 # --- TAK Server (optional; official OR OpenTAKServer, either/or) -------------
 # Outside the config pipeline like tailscale: presence is detected live, and the
 # cert downloads serve the files staged by nucleus-tak-setup.sh (official) or

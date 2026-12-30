@@ -276,8 +276,9 @@ def rns_latest() -> dict:
 
 
 @router.get("/rns/messages")
-def rns_messages(peer: str | None = None, since: float = 0.0) -> dict:
-    return _rpc({"cmd": "rns_history", "peer": peer, "since": since})
+def rns_messages(peer: str | None = None, since: float = 0.0, limit: int = 0) -> dict:
+    """Newest DMs, oldest first. ``limit`` 0 = as many as fit in one reply."""
+    return _rpc({"cmd": "rns_history", "peer": peer, "since": since, "limit": limit})
 
 
 @router.delete("/rns/messages")

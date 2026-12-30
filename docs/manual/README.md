@@ -6,7 +6,7 @@ is what the web UI's **?** control shows on the page (see The shell).
 
 ## Quick help
 
-- Pick a page with **▲ / ▼** (or arrow keys), open it with **ENTER**.
+- Tap a page to open it, or pick it with **▲ / ▼** and press **ENTER**.
 - **BACK** (Esc) returns to the previous page.
 - **?** (top-right, or h key) shows or hides help for the page you are on.
 - The header shows this node, its mesh IP and how many mesh nodes it sees.
@@ -89,16 +89,22 @@ shell served at `/`.
   - `ENTER` — activate the item / enter edit mode (Enter key).
   - `BACK` — go back one page (Esc key).
 
+Links open on the first tap. Action buttons and fields take two (select, then
+activate), so a stray tap changes nothing.
+
 Selectable item types: navigation links, action buttons, and editable fields
 (text, number stepper, and cycle-through option pickers). Display-only blocks
 (tables, hints) are skipped by the cursor.
 
 ## Pages
 
+The UI opens on the [Home screen](home.md) (nodes + messages). **» MENU** there
+leads to everything else:
+
 | Menu item | Page |
 |-----------|------|
-| MESH CONNECTIONS | [Monitor](monitor.md) |
 | VOICE (PTT) | [Voice](voice.md) |
+| MESH CONNECTIONS | [Monitor](monitor.md) |
 | MESHTASTIC | [Meshtastic Radio](meshtastic.md) |
 | RADIOS AND INTERFACES | [Radios and Interfaces](radios.md) |
 | RETICULUM | [Reticulum](reticulum.md); RADIOS & STATUS › MODEM73: [modem73](modem73.md) |

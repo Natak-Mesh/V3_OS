@@ -138,7 +138,8 @@
   // the viewport where the operator parked it instead of snapping back to the
   // selected row.
   function render(keepScroll = false) {
-    let html = `<div class="page-title">${(PAGES[state.page] || {}).title || ""}</div>`;
+    const title = (PAGES[state.page] || {}).title;
+    let html = title ? `<div class="page-title">${title}</div>` : "";
     if (state.help) {
       html += `<div class="content help-panel">` +
         (helpCache[helpKey()] || `<div class="off">loading help…</div>`) + `</div>`;
@@ -153,7 +154,7 @@
       // Per-type class so CSS can distinguish section headers, command buttons
       // and editable variable rows (fselect/fnum/ftext) at a glance.
       const cls = "row row-" + it.type + (it.section ? " row-section" : "") +
-        (sel ? " sel" : "") + (editing ? " editing" : "");
+        (it.cls ? " " + it.cls : "") + (sel ? " sel" : "") + (editing ? " editing" : "");
       const cur = sel ? "&gt;" : "";
       let valHtml = "";
       if (it.type === "fselect" || it.type === "fnum" || it.type === "ftext") {
@@ -176,9 +177,16 @@
         actHtml = `<button class="${actCls}" data-act="${idx}">` +
           `${escHtml(it.action.label || "GO")}</button>`;
       }
-      html += `<div class="row-wrap" data-idx="${idx}"><div class="${cls}">` +
-        `<span class="cur">${cur}</span>` +
-        `<span class="label">${escHtml(it.label || "")}</span>${valHtml}${actHtml}</div></div>`;
+      const leadHtml = it.lead ? `<span class="lead">${escHtml(it.lead)}</span>` : "";
+      const tagHtml = it.tag ? `<span class="tag">${escHtml(it.tag)}</span>` : "";
+      const subHtml = it.sub ? `<span class="sub">${escHtml(it.sub)}</span>` : "";
+      const badgeHtml = it.badge ? `<span class="badge">${escHtml(it.badge)}</span>` : "";
+      const rightHtml = it.right || it.badge
+        ? `<span class="right ${it.rightCls || ""}">${escHtml(it.right || "")}${badgeHtml}</span>` : "";
+      html += `<div class="row-wrap${it.half ? " row-half" : ""}" data-idx="${idx}"><div class="${cls}">` +
+        `<span class="cur">${cur}</span>${leadHtml}${tagHtml}` +
+        `<span class="label">${escHtml(it.label || "")}${subHtml}</span>` +
+        `${rightHtml}${valHtml}${actHtml}</div></div>`;
     });
 
     // Preserve focus + caret across rebuilds (dynamic refresh / WS push) so a
@@ -210,7 +218,8 @@
     }
     state.stickJump = false;
 
-    // Row taps: select, then activate/edit (rows stay directly tappable).
+    // Row taps: links open on the first tap. Buttons and fields select first,
+    // then activate/edit, so a stray tap can't transmit, reboot or change a value.
     view.querySelectorAll(".row-wrap").forEach((el) => {
       const idx = parseInt(el.getAttribute("data-idx"), 10);
       el.addEventListener("click", (ev) => {
@@ -219,6 +228,7 @@
         if (state.sel === idx && !state.editing) return activate();
         state.editing = false;
         state.sel = idx;
+        if (state.items[idx].type === "nav") return activate();
         render();
       });
     });
@@ -300,6 +310,14 @@
     if (el && el.scrollIntoView) el.scrollIntoView({ block: "nearest" });
   }
 
+  // A refresh redraws every row, so one landing between finger-down and
+  // finger-up would drop the tap or put another row under it. Hold refreshes
+  // while a finger is down (time-limited, in case the release is never seen).
+  let touchUntil = 0;
+  view.addEventListener("pointerdown", () => { touchUntil = Date.now() + 1500; });
+  ["pointerup", "pointercancel"].forEach((ev) =>
+    window.addEventListener(ev, () => { touchUntil = 0; }));
+
   // ── Build (fetch a page's item model) ────────────────────────
   async function build(isRefresh) {
     const page = PAGES[state.page];
@@ -312,14 +330,18 @@
     try {
       const model = await page.build(state.params);
       if (seq !== state.buildSeq) return;  // navigated away meanwhile
+      if (isRefresh && Date.now() < touchUntil) return;
       const prevSel = state.sel;
+      const prevKey = (state.items[prevSel] || {}).key;
       state.items = model.items || [];
       if (!isRefresh) {
         state.sel = firstSelectable();
         state.editing = false;
         state.stickJump = true;  // land on the newest line when opening a log page
       } else {
-        state.sel = selectable(state.items[prevSel]) ? prevSel : firstSelectable();
+        // Follow the same item when rows are added or removed above it.
+        const i = prevKey ? state.items.findIndex((x) => x.key === prevKey) : -1;
+        state.sel = i >= 0 ? i : selectable(state.items[prevSel]) ? prevSel : firstSelectable();
       }
       render(isRefresh);
     } catch (e) {

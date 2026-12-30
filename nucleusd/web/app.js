@@ -42,9 +42,9 @@ function esc(s) {
 }
 
 // Human "time since" for last-heard epochs.
-function ago(epoch) {
+function ago(epoch, now = Date.now() / 1000) {
   if (!epoch) return "never";
-  const s = Math.max(0, Math.floor(Date.now() / 1000 - epoch));
+  const s = Math.max(0, Math.floor(now - epoch));
   if (s < 60) return s + "s";
   if (s < 3600) return Math.floor(s / 60) + "m";
   if (s < 86400) return Math.floor(s / 3600) + "h";
@@ -272,14 +272,14 @@ function rnsUpsert(m) {
 // Meshtastic client state. MC = MB + "/client".
 const MC = MB + "/client";
 const MC_EMOJI = ["👍", "❤️", "😂", "😮", "😢", "✅"];
-let MC_DRAFT = "";
+let MC_DRAFTS = {};        // chat key -> unsent text (one draft per chat)
 let MC_CUR = null;         // open chat {chat, title} (Back drops page params)
 let MC_NODE = null;        // open node id on the node page
 let MC_REPLY = null;       // message being replied to: {chat, pkt_id, from, text}
 let MC_LAST = { chat: null, messages: [] };   // last fetched conversation
 let MC_FILTER = "";
 
-// Menu new-message dots. Never throw: any failure → false (no dot).
+// MENU new-message dots. Never throw: any failure → false (no dot).
 async function mcHasUnread() {
   try {
     const { ok, d } = await jget(MC);
@@ -304,6 +304,125 @@ function mcDist(m) {
 }
 function mcNodeName(n) {
   return n.long_name || n.short_name || n.id;
+}
+
+// ── Home screen ──────────────────────────────────────────────────
+// Data: GET /api/v1/home (one row per node, already merged server-side).
+const HOME_CHATS = 6;      // newest conversations listed, so MENU stays close
+let HOME = null;           // last good answer: {d, at (ms)}
+let HOME_OPEN = null;      // key of the node whose two message buttons are shown
+let HOME_FROM_CACHE = false; // next build redraws HOME instead of fetching
+
+// Bounded: a phone that drops off the node's Wi-Fi must not hang the refresh.
+async function homeFetch() {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), 8000);
+  try {
+    const r = await fetch("/api/v1/home", { signal: ctl.signal });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    return await r.json();
+  } finally { clearTimeout(t); }
+}
+
+// Reticulum reachability of the open node (reads rnsd's table, sends nothing).
+async function homeRnsReach(n) {
+  if (!n.rns.contact) return "";
+  try {
+    return rnsReach({ pubkey: n.rns.has_key }, await jget(
+      "/api/v1/messaging/rns/contacts/" + encodeURIComponent(n.rns.hash) + "/path"));
+  } catch (e) { return ""; }
+}
+
+// Same unread rule as the contact list: the newest message is theirs, unread.
+function homeRnsUnread(d, hash) {
+  const l = hash && d.rns.latest[hash];
+  return !!l && l.direction === "in" && l.ts > (rnsReadMap()[hash] || 0);
+}
+
+function homeItems(d, at, offline, reach) {
+  const now = d.now + (Date.now() - at) / 1000;   // the node's clock, not the phone's
+  const read = rnsReadMap();
+  const unread = (c) => (c.sys === "mt" ? c.unread : !homeRnsUnread(d, c.chat) ? 0
+    : Math.max(1, c.in_ts.filter((t) => t > (read[c.chat] || 0)).length));
+  const items = [];
+  const head = (l, r, cls = "") => items.push({ type: "content", html:
+    `<div class="home-head"><span>${esc(l)}</span><span class="${cls}">${esc(r)}</span></div>` });
+
+  // ── problems first ───────────────────────────────────────────
+  const radio = radioOffAlerts(d.radios);
+  const alerts = radio.slice();
+  if (offline) alerts.unshift(`<b>No connection to this node.</b> Showing what it ` +
+    `reported ${ago(at / 1000)} ago. Retrying…`);
+  if (!d.mt.running) alerts.push("<b>Meshtastic is not running.</b> No LoRa messages.");
+  if (!d.rns.running) alerts.push("<b>Reticulum messaging is not running.</b>");
+  if (alerts.length) items.push({ type: "content", html: `<div class="content">` +
+    alerts.map((a) => `<div class="rf-alert">${a}</div>`).join("") + `</div>` });
+  if (radio.length) items.push({ type: "nav", key: "radios",
+    label: "» OPEN RADIOS AND INTERFACES", to: "radios" });
+
+  // ── nodes ────────────────────────────────────────────────────
+  const fresh = d.chats.reduce((sum, c) => sum + unread(c), 0);
+  head(`Nodes (${d.nodes.filter((n) => !n.lost).length} connected)`,
+    fresh ? `● ${fresh} NEW` : "", "new");
+  if (!d.nodes.length) items.push({ type: "content", html:
+    `<div class="content"><div class="off">no other node seen</div></div>` });
+  d.nodes.forEach((n) => {
+    const open = n.key === HOME_OPEN;
+    const mtNew = n.mt.unread > 0, rnsNew = homeRnsUnread(d, n.rns.hash);
+    items.push({ type: "nav", key: "node:" + n.key, cls: "home-node",
+      label: `${!open && (mtNew || rnsNew) ? "● " : ""}${n.label}${n.name ? " " + n.name : ""}`,
+      right: n.lost ? "LOST " + ago(n.last_seen, now)
+        : n.links.join(" ") + (n.via ? " via " + n.via : ""),
+      rightCls: n.lost ? "bad" : "good",
+      onEnter: (S) => { HOME_OPEN = open ? null : n.key; HOME_FROM_CACHE = true; return S.reload(); } });
+    if (!open) return;
+    const heard = n.mt.last_heard;
+    items.push({ type: "nav", key: "mt:" + n.key, half: true,
+      label: `MESHTASTIC${mtNew ? " ●" : ""}`,
+      sub: !d.mt.running ? "not running" : !n.mt.id ? "radio not known"
+        : !heard ? "not heard" : now - heard <= 900 ? `heard ${ago(heard, now)} ago`
+        : `not heard for ${ago(heard, now)}`,
+      onEnter: (S) => n.mt.id ? S.go("mc_chat", { chat: n.mt.id, title: n.name || n.label })
+        : S.msg("this node's Meshtastic radio is not known yet", false) });
+    const add = !n.rns.contact && n.rns.card;
+    items.push({ type: "nav", key: "rns:" + n.key, half: true,
+      label: `RETICULUM${add ? ": ADD" : rnsNew ? " ●" : ""}`,
+      sub: !d.rns.running ? "not running" : !d.rns.enabled ? "disabled"
+        : n.rns.contact ? reach || "unknown" : add ? "not a contact yet" : "address not known",
+      onEnter: (S) => homeOpenRns(S, n) });
+  });
+
+  // ── messages: one line per conversation, newest first ─────────
+  // ALL and anything unread stay listed however old they are.
+  head("Messages", "");
+  d.chats.forEach((c, i) => {
+    const n = unread(c);
+    if (i >= HOME_CHATS && !n && c.label !== "ALL") return;
+    const failed = c.mine && c.state === "failed";
+    items.push({ type: "nav", key: `chat:${c.sys}:${c.chat}`,
+      cls: "home-chat" + (n ? " is-new" : ""), lead: c.label, tag: c.sys === "mt" ? "MT" : "RNS",
+      label: c.ts == null ? "no messages yet"
+        : `${c.from ? c.from + ": " : ""}${c.text}`,
+      // Never next to the text: "2 Need pickup" reads as part of the message.
+      badge: n ? `● ${n}` : "",
+      right: failed ? "FAILED" : c.ts == null ? "" : ago(c.ts, now), rightCls: failed ? "bad" : "",
+      onEnter: (S) => c.sys === "mt" ? S.go("mc_chat", { chat: c.chat, title: c.title })
+        : S.go("rns_chat", { hash: c.chat, host: c.title }) });
+  });
+
+  items.push({ type: "nav", key: "menu", label: "» MENU", to: "menu" });
+  return items;
+}
+
+// Open the Reticulum chat with a node; saves it as a contact first if needed.
+async function homeOpenRns(S, n) {
+  if (!n.rns.contact) {
+    if (!n.rns.card) return S.msg("this node's Reticulum address is not known yet", false);
+    const { ok, d } = await jsend("POST", "/api/v1/messaging/rns/contacts",
+      { card: n.rns.card, source: "mesh" });
+    if (!ok) return S.msg("add failed: " + (d.detail || "error"), false);
+  }
+  return S.go("rns_chat", { hash: n.rns.hash, host: n.name || n.label });
 }
 
 // ── Link test page state ─────────────────────────────────────────
@@ -513,18 +632,46 @@ function meshFillFrom(cfg) {
 //   fnum     selectable  -> +/- by step in edit mode (min/max)
 //   ftext    selectable  -> focus an <input> in edit mode
 //   content  static       -> raw html (skipped by the cursor)
+// Optional on a row: key (cursor follows it across refreshes), lead (bold name
+// column), tag (short column), right + rightCls (right column), badge (under right), sub (second line), half (half
+// width, two side by side), cls (extra CSS class).
 const PAGES = {
-  // Dashboard: a menu; live data lives in the persistent header.
+  // First screen, for use under stress: who is connected and the newest
+  // messages to and from them. Everything else is behind MENU.
   home: {
-    title: "Main Menu",
+    title: "",
+    help: "home",
+    dynamic: 5000,
+    onEnter: (S) => msgWsOpen(S),
+    onLeave: () => msgWsClose(),
+    async build() {
+      const cached = HOME_FROM_CACHE && HOME;
+      HOME_FROM_CACHE = false;
+      let offline = false;
+      if (!cached) {
+        try { HOME = { d: await homeFetch(), at: Date.now() }; }
+        catch (e) { offline = true; }
+      }
+      if (!HOME) return { items: [{ type: "content", html: `<div class="content">` +
+        `<div class="rf-alert"><b>No connection to this node.</b> Retrying…</div></div>` }] };
+      const n = HOME.d.nodes.find((x) => x.key === HOME_OPEN);
+      const reach = n && !offline ? await homeRnsReach(n) : "";
+      HOME_FROM_CACHE = false;
+      return { items: homeItems(HOME.d, HOME.at, offline, reach) };
+    },
+  },
+
+  // Everything that is not needed at a glance: tools, status, configuration.
+  menu: {
+    title: "Menu",
     help: "README",
     dynamic: 5000,
     async build() {
       const [{ ok: sok, d: st }, { ok, d: tak }, mcNew, rnsNew] = await Promise.all([
         jget("/api/v1/status"), jget("/api/v1/tak/status"), mcHasUnread(), rnsHasUnread()]);
       const items = [
-        { type: "nav", label: "MESH CONNECTIONS", to: "monitor" },
         { type: "nav", label: "VOICE (PTT)", to: "voice" },
+        { type: "nav", label: "MESH CONNECTIONS", to: "monitor" },
         { type: "nav", label: `${mcNew ? "● " : ""}MESHTASTIC`, to: "meshtastic" },
         { type: "nav", label: "RADIOS AND INTERFACES", to: "radios" },
         { type: "nav", label: `${rnsNew ? "● " : ""}RETICULUM`, to: "reticulum" },
@@ -1396,9 +1543,9 @@ const PAGES = {
       }
       items.push({ type: "nav", label: "» REPLY / REACT", onEnter: (S) => S.go("mc_pick") });
       if (dm) items.push({ type: "nav", label: "» NODE INFO", onEnter: (S) => S.go("mc_node", { id: p.chat }) });
-      items.push({ type: "compose", key: "mc_text", value: MC_DRAFT, max: 200,
+      items.push({ type: "compose", key: "mc_text", value: MC_DRAFTS[p.chat] || "", max: 200,
         placeholder: "Type a message", sendLabel: "Send",
-        onChange: (v) => MC_DRAFT = v, onSubmit: (S, text) => mcSend(S, p.chat, text) });
+        onChange: (v) => MC_DRAFTS[p.chat] = v, onSubmit: (S, text) => mcSend(S, p.chat, text) });
       return { items };
     },
   },
@@ -2387,7 +2534,7 @@ async function mcSend(S, chat, text) {
   const reply_id = MC_REPLY && MC_REPLY.chat === chat ? MC_REPLY.pkt_id : null;
   const { ok, d } = await jsend("POST", MC + "/messages", { chat, text, reply_id });
   if (!ok) return S.msg("send failed: " + (d.detail || "error"), false);
-  MC_DRAFT = "";
+  delete MC_DRAFTS[chat];
   MC_REPLY = null;
   S.msg("sent");
   return S.reload();
