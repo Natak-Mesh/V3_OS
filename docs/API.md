@@ -173,6 +173,10 @@ no Babel route and not heard on LoRa since `last_seen`; dropped after 15 min.
 is not a contact yet (POST it to `/messaging/rns/contacts`). Chat `unread` is
 null for `rns`: those read marks live in the browser, which counts `in_ts` (times
 of recent incoming messages). `now` is this node's clock.
+
+`graph`: `nodes` and `links` as in `/topology`, but it never waits: other nodes are
+asked in the background every 30 s, so their links can be missing from the first
+answer. This node's own links come from its live Babel table only.
 ```bash
 curl -s http://localhost:8080/api/v1/home
 # {"now":1798634900.1,
@@ -180,6 +184,7 @@ curl -s http://localhost:8080/api/v1/home
 #    "bars":{"WIFI":4},"via":null,"lost":false,"last_seen":1798634898.9,
 #    "mt":{"id":"!333159b8","last_heard":1798634728,"unread":0},
 #    "rns":{"hash":"fa65...","contact":true,"has_key":true,"card":null}}],
+#  "graph":{"nodes":[...],"links":[...]},
 #  "chats":[{"sys":"mt","chat":"ch0","title":"Natak","label":"ALL","from":"0047",
 #    "text":"We p","ts":1798380897.0,"mine":false,"state":"","unread":0,"in_ts":[]}],
 #  "mt":{"running":true},
@@ -187,7 +192,7 @@ curl -s http://localhost:8080/api/v1/home
 ```
 
 ### `GET /api/v1/topology`
-Every link in the mesh, for the diagram. Asks each reachable node for its
+Every link in the mesh, for API clients (the web UI uses `graph` in `/home`). Asks each reachable node for its
 `babel_neighbours` (cached 15 s; the first call can take 1.5 s). `cost` is the
 worse of what the two ends report, `bars` as in `/home` (null for `ETH`/`LORA`).
 Node `state`: `me`, `ok`, `waiting` (being asked), `silent` (no answer), `lora`

@@ -7,6 +7,7 @@ Neighbour entries are real-format status.babel_neighbours, captured on 0042,
 import threading
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -136,14 +137,64 @@ def test_a_hanging_node_does_not_hold_up_the_page(fresh, monkeypatch):
     gate.set()
 
 
-def test_diagram_wired_and_never_colour_alone():
-    app_js, css = (WEB / "app.js").read_text(), (WEB / "cli.css").read_text()
+def test_home_never_waits_and_asks_half_as_often(fresh, monkeypatch):
+    """The home screen stays open for hours, and must draw at once."""
+    gate, asked = threading.Event(), []
+    monkeypatch.setattr(topology.mesh_peers, "fetch_peer_json",
+                        lambda ip, path: asked.append(ip) or gate.wait(5) and None)
+    t = time.monotonic()
+    topology.refresh([mesh(47)], ttl=topology.HOME_TTL_S, wait=False)
+    assert time.monotonic() - t < 0.5
+    gate.set()
+    monkeypatch.setattr(topology, "_inflight", set())
+    topology._asked[47] = time.monotonic() - topology.REPORT_TTL_S - 1
+    n = len(asked)
+    topology.refresh([mesh(47)], ttl=topology.HOME_TTL_S, wait=False)
+    assert len(asked) == n
+    # One missed answer must not make the other nodes' links blink.
+    assert topology.REPORT_MAX_AGE_S > 2 * topology.HOME_TTL_S
+
+
+def test_home_shows_own_links_from_the_live_table(fresh, monkeypatch):
+    """The far end's answer can be half a minute old: it must not hide a link of
+    this node that is back, nor hold an old cost."""
+    monkeypatch.setattr(topology, "refresh", lambda *a, **k: None)
+    monkeypatch.setattr("nucleusd.config.load", lambda: SimpleNamespace(node=SimpleNamespace(id=42)))
+    topology._reports[47] = {"at": time.monotonic(), "links": [(42, "WIFI", 65535), (56, "WIFI", 479)]}
+    g = topology.for_home([], [nbr(47)], [row(47), row(56)])
+    assert links(g) == [("n42", "n47", "WIFI", 256, 4), ("n47", "n56", "WIFI", 479, 3)]
+
+
+def _svg_js():
+    app_js = (WEB / "app.js").read_text()
+    return app_js[app_js.index("function topoSvg("):app_js.index("// ── Link test page state")]
+
+
+def test_diagram_is_on_the_home_screen_only():
+    """MESH CONNECTIONS is tables; a second copy of the diagram was clutter."""
+    app_js = (WEB / "app.js").read_text()
     monitor = app_js[app_js.index("  monitor: {"):app_js.index("  linktest: {")]
-    assert '"/api/v1/topology"' in monitor and "topoItems(tp.d)" in monitor
-    assert "return [row, pic, txt];" in app_js, "a tall diagram opens scrolled past this node"
-    assert "l.bars <= 2" in app_js, "weak links lost their bars (night theme: colours alike)"
+    assert "topo" not in monitor and "/api/v1/topology" not in app_js
+    assert app_js.count("topoSvg(") == 2, "defined once, used once"
     assert "tapItem.onTap(S, el.getAttribute(" in (WEB / "cli.js").read_text()
-    for text in (app_js, css):
-        assert "▂" not in text, "block glyphs differ per font; bars are drawn"
+
+
+def test_diagram_is_minimal():
+    """Small screens: a border, one text per node, one line per pair of nodes."""
+    svg = _svg_js()
+    assert 'n.state === "me" ? "me" : n.label' in svg
+    assert svg.count("<text") == 1 and svg.count("<line") == 1 and svg.count('class="box"') == 1
+    assert "cost(l) < cost(best[k])" in svg, "the line must show the best link"
+    assert "topoLegend" not in (WEB / "app.js").read_text()
+
+
+def test_diagram_never_colour_alone():
+    """Night theme: the colours look alike."""
+    css = (WEB / "cli.css").read_text()
     topo = css[css.index("Mesh diagram"):css.index("On/off switch variant")]
+    assert ".tl.weak { stroke: var(--warn); stroke-dasharray:" in topo
+    assert ".tn.s-lost text { fill: var(--off); text-decoration: line-through; }" in topo
+    assert ".tn.sel .box { stroke: var(--accent); stroke-width: 2.5; }" in topo
     assert "#" not in topo, "diagram must use theme variables only"
+    for text in ((WEB / "app.js").read_text(), css):
+        assert "▂" not in text, "block glyphs differ per font; bars are drawn"

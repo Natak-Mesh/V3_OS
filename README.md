@@ -74,8 +74,8 @@ Everything flows one direction, from one file:
 | `config.py` | Load / atomically save / normalize `config.yaml`. The only module that should do config YAML I/O. |
 | `apply.py` | Render → diff → restart. `TARGETS` maps each template to its dest + affected units. Shared by API and CLI. |
 | `status.py` | Read-only runtime status: interfaces, unit states, Babel neighbours/routes (local-port 33123), HaLow radio-link peers (`halow0` via `iw`/`ip`, joined to Babel), mesh-node last-seen (5 s poll, lost nodes kept 15 min, in memory). |
-| `home.py` | Home screen data (`GET /api/v1/home`): one row per node merged from Babel and the LoRa node list, plus one line per Meshtastic / Reticulum conversation. Read-only. Learns each node's radio id and contact card over HTTP (cached, in memory). |
-| `topology.py` | Mesh diagram data (`GET /api/v1/topology`): merges every reachable node's own Babel neighbour list, fetched over HTTP only while the page is open. |
+| `home.py` | Home screen data (`GET /api/v1/home`): one row per node merged from Babel and the LoRa node list, the diagram of their links, plus one line per Meshtastic / Reticulum conversation. Read-only. Learns each node's radio id and contact card over HTTP (cached, in memory). |
+| `topology.py` | Mesh diagram data (`GET /api/v1/topology`, and `graph` in `/home`): merges every reachable node's own Babel neighbour list, fetched over HTTP only while someone has the home screen open or calls the endpoint. |
 | `api.py` | FastAPI app (`nucleusd`, :8080): REST API + web UI, mounts the routers below. |
 | `cli.py` | `nucleusctl` — thin wrapper over the same modules. |
 | `meshtastic/` | Radio configurator + router, first-boot radio init, CoT bridge daemon, Meshtastic client (`meshchat.py`: chats/nodes; the bridge stays the radio's only client, chat history in `/run`). |
@@ -93,7 +93,7 @@ Everything flows one direction, from one file:
 | `portal.py` | Captive portal: remembers the landing-page button a phone tapped (in memory, see §3). |
 | `mdns_alias.py` | `nucleus-mdns-alias` daemon: publishes `<serial>.local` through avahi. |
 | `templates/` | Jinja2 templates, named after their destination. |
-| `web/` | Static UI (`index.html`, `cli.js`/`cli.css` shell, `voice.html`, `portal.html`); talks only to `/api/v1/...`. Opens on the home screen (nodes + messages); tools and configuration are behind its MENU page. The Reticulum pages (contacts landing, conversation, contact, add contact, my address & announce, radios & status) are in `app.js`. Selectable display theme (classic / htop / day / dark / night) with bundled Terminus and Atkinson Hyperlegible Mono fonts. Each page's `help` key names its manual page for the `?` help panel. |
+| `web/` | Static UI (`index.html`, `cli.js`/`cli.css` shell, `voice.html`, `portal.html`); talks only to `/api/v1/...`. Opens on the home screen (mesh diagram, conversations, message box); tools and configuration are behind its MENU page. The Reticulum pages (contacts landing, conversation, contact, add contact, my address & announce, radios & status) are in `app.js`. Selectable display theme (classic / htop / day / dark / night) with bundled Terminus and Atkinson Hyperlegible Mono fonts. Each page's `help` key names its manual page for the `?` help panel. |
 | `mesh_peers.py` | Shared mesh-neighbour discovery helper: Babel neighbours (monitor on `[::1]:33123`) → per-node HTTP pulls. Used to fetch peers' contact cards for one-tap add. |
 
 Routers are thin HTTP layers: logic stays in the module/daemon they wrap.
@@ -104,8 +104,8 @@ Routers are thin HTTP layers: logic stays in the module/daemon they wrap.
 - `PUT /config` — validate + persist (does **not** apply)
 - `POST /apply?dry_run=<bool>` — render, write changed files, restart units
 - `GET /status` — interfaces / services / Babel / mesh-node last-seen
-- `GET /topology` — every link in the mesh, for the diagram
-- `GET /home` — connected nodes + conversations, for the home screen
+- `GET /topology` — every link in the mesh, for API clients
+- `GET /home` — connected nodes, their diagram + conversations, for the home screen
 
 `PUT` and `apply` are separate so a client can stage and dry-run first.
 Cross-origin browser writes are refused (CSRF guard).

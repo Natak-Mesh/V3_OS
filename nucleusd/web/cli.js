@@ -119,6 +119,8 @@
       state.building = false;
       applyItems(items, true, selKey);
     },
+    // Scroll the item with this key into view, e.g. rows that just appeared.
+    reveal(key) { scrollIdxIntoView(state.items.findIndex((x) => x.key === key)); },
     // Navigate to another page, optionally passing params (read as
     // state.params in the target page's build()).
     go(pageKey, params = null) { return go(pageKey, true, params); },
@@ -269,12 +271,26 @@
     if (composeIdx < 0) { dock.innerHTML = ""; dock.style.display = "none"; return; }
     const it = state.items[composeIdx];
     dock.style.display = "";
-    dock.innerHTML =
+    // Who it goes to stands right above the text, with the result of the last send.
+    const head =
+      (it.to ? `<div class="compose-to"><span>${escHtml(it.to)}</span>` +
+        (it.action ? `<button class="compose-act">${escHtml(it.action.label)}</button>` : "") + `</div>` : "") +
+      (it.note ? `<div class="compose-note ${it.noteCls || ""}">${escHtml(it.note)}</div>` : "");
+    const wireAct = () => {
+      const act = dock.querySelector(".compose-act");
+      if (act) act.addEventListener("click", () => it.action.onRun(S));
+    };
+    if (it.off) {
+      dock.innerHTML = head + `<div class="compose-off">${escHtml(it.off)}</div>`;
+      return wireAct();
+    }
+    dock.innerHTML = head +
       `<div class="compose-row">` +
       `<input id="compose-input" class="compose-input"` +
       ` value="${escAttr(it.value)}"` + (it.max ? ` maxlength="${it.max}"` : "") +
       ` placeholder="${escAttr(it.placeholder || "")}">` +
       `<button class="compose-send">${escHtml(it.sendLabel || "Send")}</button></div>`;
+    wireAct();
     const compose = document.getElementById("compose-input");
     compose.addEventListener("input", () => {
       it.value = compose.value;
@@ -320,9 +336,10 @@
     setTimeout(repinLog, 350);
   });
 
-  function scrollSelIntoView() {
+  function scrollSelIntoView() { scrollIdxIntoView(state.sel); }
+  function scrollIdxIntoView(idx) {
     const rows = Array.from(view.querySelectorAll(".row-wrap"));
-    const el = rows.find((r) => parseInt(r.getAttribute("data-idx"), 10) === state.sel);
+    const el = rows.find((r) => parseInt(r.getAttribute("data-idx"), 10) === idx);
     if (el && el.scrollIntoView) el.scrollIntoView({ block: "nearest" });
   }
 
@@ -330,7 +347,8 @@
   // finger-up would drop the tap or put another row under it. Hold refreshes
   // while a finger is down (time-limited, in case the release is never seen).
   let touchUntil = 0;
-  view.addEventListener("pointerdown", () => { touchUntil = Date.now() + 1500; });
+  [view, dock].forEach((el) =>
+    el.addEventListener("pointerdown", () => { touchUntil = Date.now() + 1500; }));
   ["pointerup", "pointercancel"].forEach((ev) =>
     window.addEventListener(ev, () => { touchUntil = 0; }));
 
@@ -360,6 +378,7 @@
       state.sel = i >= 0 ? i : selectable(state.items[prevSel]) ? prevSel : firstSelectable();
     }
     render(isRefresh);
+    if (!isRefresh && (PAGES[state.page] || {}).openAtTop) view.scrollTop = 0;
   }
 
   // ── Build (fetch a page's item model) ────────────────────────

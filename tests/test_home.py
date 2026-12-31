@@ -6,11 +6,12 @@ live on 0042.
 """
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 
-from nucleusd import home
+from nucleusd import home, topology
 from nucleusd.api import app
 from nucleusd.messaging.rns_store import ConversationStore
 from nucleusd.messaging.service import MessagingService
@@ -178,6 +179,10 @@ def live(tmp_path, monkeypatch):
     monkeypatch.setattr(home.statusmod, "babel_neighbours", lambda: [nbr(47, "wlan1")])
     monkeypatch.setattr(home.statusmod, "radios", lambda: {})
     monkeypatch.setattr(home, "refresh_identities", lambda m: None)
+    monkeypatch.setattr(topology, "refresh", lambda *a, **k: None)   # asks no real node
+    monkeypatch.setattr(topology, "_reports", {})
+    monkeypatch.setattr(topology, "_inflight", set())
+    monkeypatch.setattr("nucleusd.config.load", lambda: SimpleNamespace(node=SimpleNamespace(id=42)))
     monkeypatch.setattr(home, "_rns_data", lambda: {
         "running": False, "enabled": False, "contacts": [], "latest": {}, "messages": []})
     store = meshchat.ChatStore(str(db))
@@ -251,13 +256,18 @@ def _page(app_js, key, nxt):
     return app_js[app_js.index(f"  {key}: {{"):app_js.index(f"  {nxt}: {{")]
 
 
+def _items():
+    app_js = (WEB / "app.js").read_text()
+    return app_js[app_js.index("function homeItems("):app_js.index("async function homePickRns(")]
+
+
 def test_config_lives_behind_menu_not_on_home():
     app_js = (WEB / "app.js").read_text()
     menu = _page(app_js, "menu", "monitor")
     for page in ("voice", "monitor", "meshtastic", "radios", "reticulum", "tailscale",
                  "config", "halow", "tak", "update", "node"):
         assert f'to: "{page}"' in menu or (page == "tak" and "to: \"tak\"" in menu), page
-    items = app_js[app_js.index("function homeItems("):app_js.index("async function homeOpenRns(")]
+    items = _items()
     assert 'to: "menu"' in items
     # Unread conversations and ALL are never cut off by the length limit.
     assert 'if (i >= HOME_CHATS && !n && c.label !== "ALL") return;' in items
@@ -267,8 +277,7 @@ def test_config_lives_behind_menu_not_on_home():
 
 def test_home_never_picks_the_messaging_system():
     """The operator chooses Meshtastic or Reticulum; both are always offered."""
-    app_js = (WEB / "app.js").read_text()
-    items = app_js[app_js.index("function homeItems("):app_js.index("async function homeOpenRns(")]
+    items = _items()
     assert "`MESHTASTIC${" in items and "`RETICULUM${" in items
     assert '"/api/v1/meshtastic/client/messages"' not in items
 
@@ -292,8 +301,7 @@ def test_meshtastic_draft_is_per_chat():
 
 def test_unread_count_is_not_in_the_message_text():
     """Regression: "● 2 Need pickup" read as two people needing pickup."""
-    app_js = (WEB / "app.js").read_text()
-    items = app_js[app_js.index("function homeItems("):app_js.index("async function homeOpenRns(")]
+    items = _items()
     assert ': `${c.from ? c.from + ": " : ""}${c.text}`,' in items
     assert 'badge: n ? `● ${n}` : ""' in items
 
@@ -303,9 +311,10 @@ def test_open_node_can_be_closed():
     node again was ignored whenever it landed during the 5 s refresh."""
     app_js, cli_js = (WEB / "app.js").read_text(), (WEB / "cli.js").read_text()
     page = _page(app_js, "home", "menu")
-    assert "onBlank: (S) => { homeClose(S); S.deselect(); }" in page and "onBack: (S) => homeClose(S)" in page
-    assert "onLeave: () => { HOME_OPEN = null;" in page, "still open after a chat"
-    assert "onEnter: (S) => homeToggle(S, n.key)" in app_js
+    assert "onBlank: (S) => { homeSelect(S, null); S.deselect(); }" in page
+    assert "onBack: (S) => homeBack(S)" in page
+    assert "HOME_SEL = null;" in page[page.index("onLeave"):page.index("onBlank")], "still open after a chat"
+    assert "homeSelect(S, key === HOME_SEL ||" in _items(), "tapping the node again must close it"
     assert "page.onBlank(S)" in cli_js and "page.onBack(S)" in cli_js
     # show() drops a running refresh instead of being refused by it.
     show = cli_js[cli_js.index("    show(items, selKey) {"):]
@@ -324,3 +333,45 @@ def test_empty_tap_removes_the_highlight_and_refresh_keeps_it_off():
     assert "prevSel < 0 && state.items.some(selectable)" in cli_js
     apply = cli_js[cli_js.index("  function applyItems("):]
     assert apply.index("if (cleared)") < apply.index("firstSelectable()")
+
+
+# ── diagram + message box ───────────────────────────────────────
+
+def test_home_answer_carries_the_diagram(live):
+    g = live.get("/api/v1/home").json()["graph"]
+    assert [(n["key"], n["state"]) for n in g["nodes"]] == [("n42", "me"), ("n47", "silent")]
+    assert [(x["a"], x["b"], x["type"], x["bars"]) for x in g["links"]] == [("n42", "n47", "WIFI", 4)]
+
+
+def _compose():
+    app_js = (WEB / "app.js").read_text()
+    return app_js[app_js.index("function homeCompose("):app_js.index("async function homeSend(")]
+
+
+def test_message_box_names_its_recipient_and_starts_at_all():
+    app_js = (WEB / "app.js").read_text()
+    assert "let HOME_TO = HOME_ALL;" in app_js and 'chat: "ch0", label: "ALL"' in app_js
+    assert "HOME_TO = HOME_ALL;" in _page(app_js, "home", "menu"), "old recipient kept after leaving"
+    assert "to: `TO: ${to.label} (${" in _compose()
+    assert "items.push(homeCompose(d));" in _items()
+
+
+def test_no_sending_to_all_while_another_node_is_selected():
+    """Text meant for the selected node must not go to everyone."""
+    box = _compose()
+    assert box.index("if (sel && to.key !== sel.key)") < box.index("onSubmit")
+    assert "if (it.off) {" in (WEB / "cli.js").read_text(), "box without a recipient still has an input"
+
+
+def test_message_box_draft_is_per_recipient_and_kept_on_failure():
+    app_js = (WEB / "app.js").read_text()
+    assert 'drafts[to.chat] || ""' in _compose() and "drafts[to.chat] = v;" in _compose()
+    send = app_js[app_js.index("async function homeSend("):app_js.index("function homeItems(")]
+    assert "NOT SENT to" in send and "drafts[to.chat] = text;" in send
+
+
+def test_busy_lora_area_is_folded_but_never_unread_or_nucleus_nodes():
+    app_js = (WEB / "app.js").read_text()
+    fn = app_js[app_js.index("function homeGraph("):app_js.index("function homeCompose(")]
+    assert "rows[g.key].id != null || rows[g.key].mt.unread > 0" in fn
+    assert "HOME_SHOWN - d.graph.nodes.filter(always).length" in fn

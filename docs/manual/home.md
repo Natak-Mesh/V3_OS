@@ -1,20 +1,60 @@
 # Home screen
 
-The first screen: who is connected, and your conversations with them.
-Everything else (voice, radios, configuration, update) is behind **» MENU**.
+The first screen: who is connected and how well, your conversations, and a message
+box. Everything else (voice, radios, configuration, update) is behind **» MENU**.
 Refreshes every 5 s; Reticulum messages appear at once.
 
 ## Quick help
 
-- **Nodes** — one row per node, with the links it is reachable on: `WIFI`, `HALOW`, `ETH`, `LORA`. `via 0056` = relayed by that node.
-- **Bars** — how much gets through on that radio link, both ways. 4 = good, 1 = barely working.
-- **LOST 3m** — gone on every link; the time counts up. The row goes away after 15 min.
-- Tap a node to choose **MESHTASTIC** or **RETICULUM**. The line under each says whether it can be reached now. Tap the node again, any empty spot, or **BACK** to close it. An empty spot also removes the highlight.
-- **RETICULUM: ADD** saves the node as a contact and opens the chat.
-- **Messages** — one line per conversation with its last message, newest first. `MT` = Meshtastic, `RNS` = Reticulum. Tap a line to open it; your reply uses the same system.
-- **ALL** — everyone on the Meshtastic primary channel. Tap it to message all.
+- **Diagram** — who is linked to whom. `me` = this node. Solid line = good link, dashed = weak, dotted = LoRa only. Tap a node for its radios.
+- **Bars** — shown for the selected node: how much gets through on that radio link, both ways. 4 = good, 1 = barely working.
+- **Red, struck through** — lost: gone on every link. Tap it to see for how long. It goes away after 15 min.
+- **Message box** — the **TO:** line says who gets it. It starts at **ALL**: everyone on the Meshtastic primary channel.
+- **Message one node** — tap it, then choose **MESHTASTIC** or **RETICULUM**. The line under each says whether it can be reached now. **BACK TO ALL** returns to everyone.
+- **RETICULUM: ADD** saves the node as a contact first.
+- **NOT SENT** — the message did not go out. The text is kept: press **SEND** again.
+- **Messages** — one line per conversation, newest first. `MT` = Meshtastic, `RNS` = Reticulum. Tap a line to read it all and reply.
 - **● 2** under the time = 2 unread. **FAILED** = your last message was not delivered.
 - **MENU** — voice, radios, configuration, update, node settings.
+
+## Diagram
+
+Tap a node, or press ENTER on the row under the diagram to step through them. Its
+links stand out, and the row names its radios (also `LORA`), the relay (`via 0056`)
+or how long it has been lost. Tap the node again, any empty spot, or press
+**BACK** to close it.
+
+This node's links are live. Links between other nodes come from those nodes, asked
+every 30 s, and appear a second or two after the screen opens. If the two ends of such
+a link report different costs, the worse one counts.
+
+Two nodes linked over several radios still get one line, for the best link (lowest
+Babel cost). [MESH CONNECTIONS](monitor.md) has the numbers per radio.
+
+| Shown | Meaning |
+|-------|---------|
+| Solid line | Good link: 3-4 bars, or eth0 |
+| Dashed line (amber) | Weak link: 1-2 bars, less than half gets through |
+| Dotted line | Heard over LoRa only |
+| Grey number | Heard over LoRa only, or it did not send its list of links |
+| Red, struck through | Lost less than 15 min ago |
+| Thick border | Selected |
+
+From 9 nodes on the text is smaller.
+
+Plain Meshtastic radios are folded into one `+13` entry when there would be more than
+about 8 nodes; tap it for the full list. Nucleus nodes and radios with unread messages
+are never folded.
+
+## Message box
+
+Each recipient keeps its own unsent text. While a node is selected but no system is
+chosen, nothing can be sent, so text for one node can't go to everyone. Leaving the
+screen sets the box back to ALL.
+
+`sent to` means this node accepted the message, not that it was read. For delivery, see
+the conversation. `NO ANSWER from this node` means it may or may not have gone out:
+look at the list before sending again.
 
 ## Nodes
 
@@ -39,13 +79,13 @@ bars for a moment. Judge a link by what it shows over half a minute.
 
 They measure loss of small routing packets, not speed: use LINK TEST for that.
 `ETH` has no loss measurement (up or down only) and Babel doesn't run over LoRa,
-so neither shows bars. A relayed node shows `via` instead.
+so neither shows bars. A relayed node has no bars of its own to this node.
 
 Nucleus nodes are labelled with their node number, plus the radio's name if it
 was renamed. Each node is asked for its Meshtastic radio id over the mesh, so a
-renamed radio stays on its node's row. Until a node has answered (it is reachable
+renamed radio stays on its node. Until a node has answered (it is reachable
 over LoRa only, or this node just restarted) the default name `NNNN-nucleus` is
-used instead, so a renamed radio can show as its own row. Plain Meshtastic radios
+used instead, so a renamed radio can show as its own node. Plain Meshtastic radios
 are listed by name. Ignored radios are hidden unless the node is also on the mesh.
 
 ## Messages

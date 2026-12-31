@@ -2,8 +2,8 @@
 
 Babel only tells this node about its OWN links. Every node serves its own list
 at /api/v1/status, so the whole picture is assembled by asking each reachable
-node for it. That happens only while someone has the page open (nothing polls in
-the background), with answers cached for REPORT_TTL_S. Read-only.
+node for it. That happens only while someone has the home screen open or calls
+/api/v1/topology (nothing polls in the background), with cached answers. Read-only.
 """
 
 from __future__ import annotations
@@ -15,8 +15,9 @@ import time
 from . import home, mesh_peers
 from . import status as statusmod
 
-REPORT_TTL_S = 15        # re-ask a node this often while the page is open
-REPORT_MAX_AGE_S = 60    # older than this = the node is not answering
+REPORT_TTL_S = 15        # re-ask a node this often while /topology is polled
+HOME_TTL_S = 30          # same, for the home screen: it stays open for hours
+REPORT_MAX_AGE_S = 100   # older = not answering; one missed HOME_TTL_S answer is not
 FIRST_WAIT_S = 1.5       # wait this long for the answers when the page is opened
 MAX_PARALLEL = 8
 
@@ -62,17 +63,18 @@ def _ask(node: dict) -> None:
             _inflight.discard(nid)
 
 
-def refresh(mesh: list[dict]) -> None:
+def refresh(mesh: list[dict], ttl: float = REPORT_TTL_S, wait: bool = True) -> None:
     """Ask the reachable nodes that are due. Blocks (briefly) only for nodes not
     asked lately, i.e. when the page is opened, so the first picture is complete.
-    A node that keeps failing is asked every REPORT_TTL_S and never waited for."""
+    A node that keeps failing is asked every `ttl` and never waited for.
+    wait=False never blocks."""
     now = time.monotonic()
     threads, first = [], False
     with _lock:
         for m in mesh:
             nid = home._node_id(m)
             if not m.get("reachable") or nid in _inflight \
-                    or now - _asked.get(nid, -1e9) < REPORT_TTL_S:
+                    or now - _asked.get(nid, -1e9) < ttl:
                 continue
             first = first or now - _asked.get(nid, -1e9) > REPORT_MAX_AGE_S
             _asked[nid] = now
@@ -81,7 +83,7 @@ def refresh(mesh: list[dict]) -> None:
                                             name="topology", daemon=True))
     for t in threads:
         t.start()
-    if first:
+    if first and wait:
         for t in threads:
             t.join(max(0.0, now + FIRST_WAIT_S - time.monotonic()))
 
@@ -135,6 +137,29 @@ def build(me: int, mine: list, reports: dict[int, list], waiting: set[int],
     return {"nodes": list(nodes.values()), "links": links}
 
 
+def _known() -> tuple[dict[int, list], set[int]]:
+    """(links per node that answered lately, nodes being asked right now)."""
+    mono = time.monotonic()
+    with _lock:
+        return ({nid: r["links"] for nid, r in _reports.items()
+                 if mono - r["at"] <= REPORT_MAX_AGE_S}, set(_inflight))
+
+
+def for_home(mesh: list[dict], neighbours: list[dict], rows: list[dict]) -> dict:
+    """The diagram for the home screen, from what is known now; never waits.
+
+    This node's own links come only from its own live Babel table (its cost
+    already counts both directions). The other end's answer can be half a minute
+    old, so it must not hide a link that is back or keep a bad value on screen.
+    """
+    from . import config as cfgio
+    refresh(mesh, ttl=HOME_TTL_S, wait=False)
+    me = cfgio.load().node.id
+    reports, waiting = _known()
+    others = {nid: [x for x in links if x[0] != me] for nid, links in reports.items()}
+    return build(me, parse_neighbours(neighbours), others, waiting, rows)
+
+
 def collect() -> dict:
     from . import config as cfgio
     from .meshtastic import meshtastic_api as mx
@@ -142,12 +167,9 @@ def collect() -> dict:
     home.refresh_identities(mesh)
     refresh(mesh)
     neighbours = statusmod.babel_neighbours()
-    now, mono = time.time(), time.monotonic()
+    now = time.time()
     rows = home.merge_nodes(mesh, neighbours, mx.client_nodes()["nodes"],
                             home.identities(), [], {}, now)
-    with _lock:
-        reports = {nid: r["links"] for nid, r in _reports.items()
-                   if mono - r["at"] <= REPORT_MAX_AGE_S}
-        waiting = set(_inflight)
+    reports, waiting = _known()
     return {"now": now, **build(cfgio.load().node.id, parse_neighbours(neighbours),
                                 reports, waiting, rows)}

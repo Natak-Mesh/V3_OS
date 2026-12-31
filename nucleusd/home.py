@@ -1,7 +1,8 @@
 """Home screen data: who is connected, and every conversation's newest message.
 
 One row per NODE, merged from the IP mesh (Babel: Wi-Fi / HaLow / eth0) and the
-LoRa radio's node list, plus one line per Meshtastic or Reticulum conversation.
+LoRa radio's node list, the diagram of their links (topology.py), plus one line per
+Meshtastic or Reticulum conversation.
 Read-only: nothing here marks a chat read or transmits over a radio.
 
 The IP mesh knows a node by address (10.20.1.<id>), LoRa by radio id (!hex) and
@@ -333,6 +334,7 @@ def _rns_data() -> dict:
 
 def collect() -> dict:
     """Everything the home screen shows, in one read-only call."""
+    from . import topology   # imports this module
     from .meshtastic import meshtastic_api as mx
     mesh = statusmod.mesh_nodes()
     refresh_identities(mesh)
@@ -343,12 +345,13 @@ def collect() -> dict:
     channels = {c["chat"]: c["title"] for c in overview["chats"] if c["chat"].startswith("ch")}
     mt_unread = {c["chat"]: c["unread"] for c in overview["chats"]}
     now = time.time()
-    nodes = merge_nodes(mesh, statusmod.babel_neighbours(), lora, idents,
-                        rns["contacts"], mt_unread, now)
+    neighbours = statusmod.babel_neighbours()
+    nodes = merge_nodes(mesh, neighbours, lora, idents, rns["contacts"], mt_unread, now)
     return {
         # Ages are shown against this clock: a phone off-grid may be hours out.
         "now": now,
         "nodes": nodes,
+        "graph": topology.for_home(mesh, neighbours, nodes),
         "chats": merge_chats(mx.client_latest(), mt_unread, rns["latest"], rns["messages"],
                              nodes, lora, rns["contacts"], idents, channels),
         "mt": {"running": overview["status"]["bridge_running"]},
