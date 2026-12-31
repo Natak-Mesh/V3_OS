@@ -139,8 +139,8 @@ Bring-up is split between **declarative** (systemd-networkd) and **imperative**
      only if those are installed (checked at run time). The NAT/mcast-TTL/Tailscale
      nftables rules are untouched. See [Firewall](docs/manual/firewall.md).
 4. **babeld** — unicast routes (mesh + br-lan subnets + default route) over
-   wlan1, halow0, and eth0 (`eth0.babel`, default off, wired cost — hard-line
-   node links).
+   wlan1, halow0, and eth0 (`eth0.babel`, on for fresh installs, wired cost —
+   hard-line node links).
 5. **smcroute** — ATAK multicast between `br-lan` and each of `wlan1`,
    `halow0`, `eth0` (`eth0.mcast_mode: br_lan`; default `off`), plus the mesh
    relay: ATAK, PTT voice and messaging groups re-sent on the mesh radio they
