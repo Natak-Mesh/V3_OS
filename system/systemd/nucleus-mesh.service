@@ -10,6 +10,8 @@ Type=oneshot
 RemainAfterExit=yes
 # Rendered from /etc/nucleus/config.yaml by `nucleusctl apply`.
 ExecStart=/opt/nucleus/bin/nucleus-mesh-up.sh
+ExecStartPost=-/usr/bin/systemctl --no-block try-restart rnsd.service
+ExecStopPost=-/bin/sh -c '[ "$$SERVICE_RESULT" = success ] || /usr/bin/systemctl --no-block try-restart rnsd.service'
 
 [Install]
 WantedBy=multi-user.target
