@@ -2,6 +2,7 @@
 Description=Reticulum Network Stack Daemon
 After=nucleus-mesh.service network-online.target
 Wants=nucleus-mesh.service network-online.target
+PartOf=nucleus-mesh.service
 
 [Service]
 Type=simple

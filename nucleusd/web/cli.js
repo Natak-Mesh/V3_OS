@@ -274,14 +274,17 @@
     // Who it goes to stands right above the text, with the result of the last send.
     const head =
       (it.to ? `<div class="compose-to"><span>${escHtml(it.to)}</span>` +
+        (it.toAction ? `<button class="compose-act compose-to-act">${escHtml(it.toAction.label)}</button>` : "") +
         (it.action ? `<button class="compose-act">${escHtml(it.action.label)}</button>` : "") + `</div>` : "") +
       (it.note ? `<div class="compose-note ${it.noteCls || ""}">${escHtml(it.note)}</div>` : "");
     const wireAct = () => {
-      const act = dock.querySelector(".compose-act");
+      const near = dock.querySelector(".compose-to-act");
+      if (near) near.addEventListener("click", () => it.toAction.onRun(S));
+      const act = dock.querySelector(".compose-act:not(.compose-to-act)");
       if (act) act.addEventListener("click", () => it.action.onRun(S));
     };
     if (it.off) {
-      dock.innerHTML = head + `<div class="compose-off">${escHtml(it.off)}</div>`;
+      dock.innerHTML = head + `<div class="compose-row compose-off"><span>${escHtml(it.off)}</span></div>`;
       return wireAct();
     }
     dock.innerHTML = head +
@@ -355,7 +358,7 @@
   // A tap on the list area that hits no row, button or link: the page's
   // onBlank(S). Rows may have redrawn already; closest() still works on them.
   view.addEventListener("click", (ev) => {
-    if (ev.target.closest(".row-wrap, [data-tap], button, a, input")) return;
+    if (ev.target.closest(".row, .row-wrap, [data-tap], button, a, input")) return;
     const page = PAGES[state.page];
     if (page && page.onBlank) page.onBlank(S);
   });

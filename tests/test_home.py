@@ -324,7 +324,7 @@ def test_open_node_can_be_closed():
 
 def test_blank_tap_never_counts_a_row_as_empty():
     cli_js = (WEB / "cli.js").read_text()
-    assert 'ev.target.closest(".row-wrap, [data-tap], button, a, input")' in cli_js
+    assert 'ev.target.closest(".row, .row-wrap, [data-tap], button, a, input")' in cli_js
 
 
 def test_empty_tap_removes_the_highlight_and_refresh_keeps_it_off():
@@ -375,3 +375,46 @@ def test_busy_lora_area_is_folded_but_never_unread_or_nucleus_nodes():
     fn = app_js[app_js.index("function homeGraph("):app_js.index("function homeCompose(")]
     assert "rows[g.key].id != null || rows[g.key].mt.unread > 0" in fn
     assert "HOME_SHOWN - d.graph.nodes.filter(always).length" in fn
+
+
+def test_node_bar_only_displays():
+    """Nodes are picked in the diagram; the bar under it shows the picked one."""
+    items = _items()
+    assert '{ type: "content", html: `<div class="row home-node">' in items
+    assert '"SELECT A NODE"' in items and '"SELECTED NODE: " + esc(' in items
+    for gone in ("next node", "step through", 'key: "node"'):
+        assert gone not in items, gone
+
+
+def test_selecting_a_node_moves_nothing():
+    """Regression: the two buttons pushed the messages down, the message box changed
+    height, and MESHTASTIC lit up as if it had been chosen."""
+    app_js, css = (WEB / "app.js").read_text(), (WEB / "cli.css").read_text()
+    assert 'if (!n) items.push({ type: "content", html: `<div class="row-half home-slot"' in _items()
+    assert ".home-slot { visibility: hidden; }" in css
+    # A wrapped "✓ MESHTASTIC" made the buttons taller (htop theme, 360 px).
+    assert ".row-half .row .label, .row-half .row .sub { overflow: hidden;" in css
+    assert "#view .row-half .row { border:" in css, "htop theme drops the bottom border"
+    assert 'class="compose-row compose-off"' in (WEB / "cli.js").read_text()
+    select = app_js[app_js.index("function homeSelect("):app_js.index("function homeTo(")]
+    assert "S.deselect();" in select and '"mt:"' not in select
+
+
+def test_lora_shows_when_it_was_last_heard():
+    """LORA stays listed for 15 min after the last packet, so it needs its age."""
+    assert 't === "LORA" ? `(${ago(n.mt.last_heard, now)})`' in _items()
+    row = merge(lora=[radio("!21d40047", "Bob", NOW - 120)])[0]
+    assert row["links"] == ["LORA"] and row["mt"]["last_heard"] == NOW - 120
+
+
+def test_path_request_from_the_message_box():
+    """Only for Reticulum, only on a press, one request per press."""
+    app_js, cli_js = (WEB / "app.js").read_text(), (WEB / "cli.js").read_text()
+    assert 'toAction: to.sys === "rns" ? { label: "REQ PATH"' in _compose()
+    assert app_js.count("homeReqPath(S, to)") == 2, "defined once, called only by the button"
+    fn = app_js[app_js.index("async function homeReqPath("):app_js.index("async function homeSend(")]
+    assert fn.count('jsend("POST"') == 1 and "if (HOME_ASKING) return;" in fn
+    loop = fn[fn.index("for (let i"):]
+    assert "jsend" not in loop and "jget(url)" in loop, "waiting must not transmit"
+    assert "if (HOME_NOTE !== mine" in loop, "must not overwrite the result of a send"
+    assert "it.toAction.onRun(S)" in cli_js

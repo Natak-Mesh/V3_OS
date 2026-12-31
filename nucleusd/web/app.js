@@ -317,6 +317,7 @@ let HOME_SEL = null;       // key of the selected node
 let HOME_REACH = "";       // can Reticulum reach the selected node
 let HOME_TO = HOME_ALL;    // who the message box sends to: {sys, chat, label, key}
 let HOME_NOTE = null;      // result of the last send: {text, cls, until (ms)}
+let HOME_ASKING = false;   // a path request is being handed to Reticulum
 let HOME_TIMER = null;     // early refresh after opening
 let HOME_OFFLINE = false;  // the last fetch failed; HOME is what we had before
 
@@ -372,8 +373,9 @@ function homeSelect(S, key) {
   if (!HOME || key === HOME_SEL) return;
   HOME_SEL = key;
   HOME_REACH = "checking…";
-  homeDraw(S, key ? "node" : undefined);
+  homeDraw(S);
   if (!key) return;
+  S.deselect();   // a highlighted button would look like it was already chosen
   S.reveal("rns:" + key);
   S.reload();
 }
@@ -423,16 +425,57 @@ function homeCompose(d) {
   if (sel && to.key !== sel.key) {
     const known = d.nodes.some((n) => n.key === sel.key);
     return { ...it, to: `TO: ${sel.label}${sel.name ? " " + sel.name : ""}`,
-      off: known ? "Choose MESHTASTIC or RETICULUM above." : "No route to this node from here.",
+      off: known ? "Choose MESHTASTIC or RETICULUM" : "No route to this node from here.",
       action: { label: "CANCEL", onRun: (S) => homeSelect(S, null) } };
   }
   const drafts = to.sys === "mt" ? MC_DRAFTS : RNS_DRAFTS;
   return { ...it, to: `TO: ${to.label} (${to.sys === "mt" ? "MT" : "RNS"})`,
-    action: to === HOME_ALL ? null : { label: "BACK TO ALL", onRun: (S) => {
+    toAction: to.sys === "rns" ? { label: "REQ PATH", onRun: (S) => homeReqPath(S, to) } : null,
+    // Short next to REQ PATH: both must fit on a 360 px screen.
+    action: to === HOME_ALL ? null : { label: to.sys === "rns" ? "ALL" : "BACK TO ALL", onRun: (S) => {
       HOME_SEL = null; homeTo(S, HOME_ALL); } },
     value: drafts[to.chat] || "", max: 200, placeholder: "Type a message", sendLabel: "Send",
     onChange: (v) => { drafts[to.chat] = v; },
     onSubmit: (S, text) => homeSend(S, to, text) };
+}
+
+// Ask Reticulum for a path to the recipient: ONE request per press, on every
+// Reticulum interface. Then watch rnsd's own table (sends nothing) for the answer.
+// Stops as soon as something else is shown in the box.
+async function homeReqPath(S, to) {
+  if (HOME_ASKING) return;
+  HOME_ASKING = true;
+  let mine = null;
+  const note = (t, cls, ms) => {
+    mine = HOME_NOTE = { text: t, cls, until: Date.now() + ms };
+    homeDraw(S);
+  };
+  const url = "/api/v1/messaging/rns/contacts/" + encodeURIComponent(to.chat) + "/path";
+  note(`requesting a path to ${to.label}…`, "", 20000);
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), 12000);
+  let err = "", path = null;
+  try {
+    const { ok, d } = await jsend("POST", url, {}, ctl.signal);
+    if (ok) path = d.path;
+    else err = "path request failed: " + (typeof d.detail === "string" ? d.detail : "error");
+  } catch (e) {
+    err = "path request: no answer from this node";
+  } finally { clearTimeout(t); HOME_ASKING = false; }
+  if (!err) RNS_PATH_SEEN[to.chat] = Math.floor(Date.now() / 1000);
+  if (HOME_NOTE !== mine) return;
+  if (err) return note(err, "bad", 30000);
+  if (!(path && path.known)) note(`path requested, waiting for ${to.label}…`, "", 60000);
+  for (let i = 0; i < 15 && !(path && path.known); i++) {
+    await new Promise((r) => setTimeout(r, 2000));
+    if (HOME_NOTE !== mine || !HOME_ON) return;
+    try { path = (await jget(url)).d.path; } catch (e) { /* try again */ }
+    if (HOME_NOTE !== mine || !HOME_ON) return;
+  }
+  if (!(path && path.known)) return note(`no path to ${to.label} yet`, "bad", 30000);
+  note(`path to ${to.label} found` +
+    (path.hops != null ? ` (${path.hops} hop${path.hops === 1 ? "" : "s"})` : ""), "ok", 8000);
+  return S.reload();
 }
 
 // Send from the message box. The result stays in the box, where the operator is
@@ -492,17 +535,19 @@ function homeItems(d, at, offline, reach) {
       onTap: (S, key) => key === "more" ? S.go("mc_nodes")
         : homeSelect(S, key === HOME_SEL || graph.nodes.some((g) => g.key === key && g.state === "me")
           ? null : key) });
-    const keys = graph.nodes.filter((g) => g.state !== "me" && g.key !== "more").map((g) => g.key);
+    // Display only: what is known about the node tapped in the diagram. Always two
+    // lines, and the buttons' space is kept free, so selecting moves nothing.
     const g = graph.nodes.find((x) => x.key === HOME_SEL), n = d.nodes.find((x) => x.key === HOME_SEL);
-    items.push({ type: "nav", key: "node", cls: "home-node",
-      label: g ? `${g.label}${g.name ? " " + g.name : ""}` : "SELECT A NODE",
-      sub: g ? "next node »" : "tap it above, or here to step through",
-      right: n && n.lost ? "LOST " + ago(n.last_seen, now) : "",
-      rightHtml: !n || n.lost ? "" : n.links.map((t) => `<span class="link">${esc(t)}` +
-        `${n.bars[t] ? barsHtml(n.bars[t]) : ""}</span>`).join(" ") +
-        (n.via ? ` <span class="link">via ${esc(n.via)}</span>` : ""),
-      rightCls: n && n.lost ? "bad" : "good",
-      onEnter: (S) => homeSelect(S, keys[keys.indexOf(HOME_SEL) + 1] || null) });
+    const info = !n ? "" : n.lost ? "LOST " + ago(n.last_seen, now)
+      : n.links.map((t) => `<span class="link">${esc(t)}` +
+        // LoRa has no live link, only packets now and then: say how old the last one is.
+        `${t === "LORA" ? `(${ago(n.mt.last_heard, now)})` : n.bars[t] ? barsHtml(n.bars[t]) : ""}</span>`).join(" ") +
+        (n.via ? ` <span class="link">via ${esc(n.via)}</span>` : "");
+    items.push({ type: "content", html: `<div class="row home-node">` +
+      `<span class="label">${g ? "SELECTED NODE: " + esc(g.label + (g.name ? " " + g.name : "")) : "SELECT A NODE"}` +
+      `<span class="info ${n && n.lost ? "bad" : ""}">${info || "&nbsp;"}</span></span></div>` });
+    if (!n) items.push({ type: "content", html: `<div class="row-half home-slot" aria-hidden="true">` +
+      `<div class="row"><span class="label">&nbsp;<span class="sub">&nbsp;</span></span></div></div>` });
     if (n) {
       const heard = n.mt.last_heard, name = `${n.label}${n.name ? " " + n.name : ""}`;
       const on = (sys) => (HOME_TO.key === n.key && HOME_TO.sys === sys ? "✓ " : "");
@@ -510,14 +555,14 @@ function homeItems(d, at, offline, reach) {
         label: `${on("mt")}${`MESHTASTIC${n.mt.unread > 0 ? " ●" : ""}`}`,
         sub: !d.mt.running ? "not running" : !n.mt.id ? "radio not known"
           : !heard ? "not heard" : now - heard <= 900 ? `heard ${ago(heard, now)} ago`
-          : `not heard for ${ago(heard, now)}`,
+          : `silent for ${ago(heard, now)}`,
         onEnter: (S) => n.mt.id ? homeTo(S, { sys: "mt", chat: n.mt.id, label: name, key: n.key })
           : S.msg("this node's Meshtastic radio is not known yet", false) });
       const add = !n.rns.contact && n.rns.card;
       items.push({ type: "nav", key: "rns:" + n.key, half: true,
         label: `${on("rns")}${`RETICULUM${add ? ": ADD" : homeRnsUnread(d, n.rns.hash) ? " ●" : ""}`}`,
         sub: !d.rns.running ? "not running" : !d.rns.enabled ? "disabled"
-          : n.rns.contact ? reach || "unknown" : add ? "not a contact yet" : "address not known",
+          : n.rns.contact ? reach || "unknown" : add ? "not a contact" : "no address yet",
         onEnter: (S) => homePickRns(S, n, name) });
     }
   }
@@ -816,8 +861,8 @@ function meshFillFrom(cfg) {
 //   ftext    selectable  -> focus an <input> in edit mode
 //   content  static       -> raw html (skipped by the cursor)
 //   compose  pinned       -> message box under the list. Optional: to (recipient
-//            line), action {label, onRun} beside it, note + noteCls (send result),
-//            off (text shown instead of the input: nothing can be sent)
+//            line), toAction {label, onRun} right after it, action (same) at the
+//            end, note + noteCls (send result), off (text shown instead of the input: nothing can be sent)
 // Optional on a row: key (cursor follows it across refreshes), lead (bold name
 // column), tag (short column), right (or rightHtml, already escaped) + rightCls
 // (right column), badge (under right), sub (second line), half (half

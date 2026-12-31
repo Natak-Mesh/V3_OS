@@ -358,9 +358,15 @@ html, body {
 }
 .row .badge { display: block; color: var(--warn); font-weight: bold; }
 .row.sel .badge, .row.sel .right, .row.sel .tag, .row.sel .sub { color: var(--on-accent); }
-.home-node { min-height: 60px; }
+.home-node { cursor: default; }
+.home-node .label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-node .info { display: block; margin-top: 2px; color: var(--ok); font-weight: normal; font-size: calc(15px * var(--fscale)); }
+.home-node .info.bad { color: var(--off); font-weight: bold; }
+/* Tight: all four radios with LORA(14m) must fit on a 360 px screen. */
+.home-node .link { margin-left: 2px; }
+.home-node .link:first-child { margin-left: 0; }
+.home-slot { visibility: hidden; }
 .home-node .label { font-weight: bold; font-size: calc(17px * var(--fscale)); }
-.home-node .sub { font-weight: normal; }
 .row .lead {
   flex: 0 0 auto; min-width: 4ch; max-width: 9ch; overflow-wrap: anywhere;
   font-weight: bold; font-size: calc(17px * var(--fscale));
@@ -373,9 +379,13 @@ html, body {
 .home-chat.is-new .label { font-weight: bold; }
 /* The open node's two message buttons, side by side. */
 .row-half { display: inline-block; width: 50%; vertical-align: top; padding: 6px; }
-.row-half .row { border: 1px solid var(--accent); padding: 8px; gap: 4px; min-height: 60px; }
-.row-half .row .label { min-width: 0; font-weight: bold; }
-.row-half .row .sub { font-weight: normal; }
+/* #view: must beat the htop theme's borderless rows. One line each, so a longer text
+   never changes the height; the fill shows the cursor, so its column is dropped. */
+#view .row-half .row { border: 1px solid var(--accent); padding: 8px; gap: 4px; min-height: 60px; }
+.row-half .row .cur { display: none; }
+.row-half .row .label { min-width: 0; font-weight: bold; font-size: calc(14px * var(--fscale)); }
+.row-half .row .sub { font-weight: normal; font-size: calc(12px * var(--fscale)); }
+.row-half .row .label, .row-half .row .sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Link quality bars: height + empty slots carry the value, colour repeats it. */
 .bars { display: inline-flex; align-items: flex-end; gap: 2px; height: .8em; margin-left: 4px; }
@@ -447,8 +457,8 @@ html, body {
 }
 /* Recipient line + result of the last send, above the input. */
 .compose-to {
-  display: flex; align-items: center; justify-content: space-between; gap: 10px;
-  padding: 6px 14px 0; min-height: 40px;
+  display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  padding: 6px 14px 0; min-height: 46px;   /* same with and without its button */
   font-weight: bold; font-size: calc(17px * var(--fscale));
 }
 .compose-to span { min-width: 0; overflow-wrap: anywhere; }
@@ -458,11 +468,17 @@ html, body {
   border: 1px solid var(--border-color); border-radius: 0;
   font-family: inherit; font-size: calc(13px * var(--fscale)); cursor: pointer;
 }
+/* With two buttons, "TO: 0047 (RNS)" must still fit on one line at 360 px. */
+.compose-to:has(.compose-to-act) { font-size: calc(15px * var(--fscale)); }
+.compose-to:has(.compose-to-act) .compose-act { padding: 4px 7px; }
+.compose-to-act { margin-right: auto; color: var(--accent); border-color: var(--accent); }
 .compose-act:active { background: var(--accent); color: var(--on-accent); }
 .compose-note { padding: 4px 14px 0; font-size: calc(13px * var(--fscale)); overflow-wrap: anywhere; }
 .compose-note.ok { color: var(--ok); }
 .compose-note.bad { color: var(--off); font-weight: bold; }
-.compose-off { padding: 10px 14px; min-height: 60px; color: var(--warn); }
+/* Same height as the input it stands in for. */
+.compose-off { color: var(--warn); font-size: calc(14px * var(--fscale)); }
+.compose-off span { padding: 10px 0; border: 1px solid transparent; }
 .compose-input {
   flex: 1 1 auto;
   background: var(--bg-primary);

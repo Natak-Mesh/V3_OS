@@ -10,7 +10,8 @@ Refreshes every 5 s; Reticulum messages appear at once.
 - **Bars** — shown for the selected node: how much gets through on that radio link, both ways. 4 = good, 1 = barely working.
 - **Red, struck through** — lost: gone on every link. Tap it to see for how long. It goes away after 15 min.
 - **Message box** — the **TO:** line says who gets it. It starts at **ALL**: everyone on the Meshtastic primary channel.
-- **Message one node** — tap it, then choose **MESHTASTIC** or **RETICULUM**. The line under each says whether it can be reached now. **BACK TO ALL** returns to everyone.
+- **Message one node** — tap it, then choose **MESHTASTIC** or **RETICULUM**. The line under each says whether it can be reached now. **BACK TO ALL** (or **ALL**) returns to everyone.
+- **REQ PATH** — with Reticulum chosen: asks the network how to reach that node. Use it when RETICULUM says `no path`.
 - **RETICULUM: ADD** saves the node as a contact first.
 - **NOT SENT** — the message did not go out. The text is kept: press **SEND** again.
 - **Messages** — one line per conversation, newest first. `MT` = Meshtastic, `RNS` = Reticulum. Tap a line to read it all and reply.
@@ -19,10 +20,9 @@ Refreshes every 5 s; Reticulum messages appear at once.
 
 ## Diagram
 
-Tap a node, or press ENTER on the row under the diagram to step through them. Its
-links stand out, and the row names its radios (also `LORA`), the relay (`via 0056`)
-or how long it has been lost. Tap the node again, any empty spot, or press
-**BACK** to close it.
+Tap a node: its links stand out, and the bar under the diagram shows its radios
+(`LORA(2m)` = last heard over LoRa 2 min ago), the relay (`via 0056`) or how long it
+has been lost. Tap the node again, any empty spot, or press **BACK** to close it.
 
 This node's links are live. Links between other nodes come from those nodes, asked
 every 30 s, and appear a second or two after the screen opens. If the two ends of such
@@ -51,6 +51,11 @@ are never folded.
 Each recipient keeps its own unsent text. While a node is selected but no system is
 chosen, nothing can be sent, so text for one node can't go to everyone. Leaving the
 screen sets the box back to ALL.
+
+**REQ PATH** sends one path request per press, over every Reticulum interface. The box
+says when a path is found, or `no path to 0047 yet` after about 30 s. Over slow radios
+the answer can come later: the line under RETICULUM changes to `reachable`. A request
+drops the old path first, so don't press it when the node is already reachable.
 
 `sent to` means this node accepted the message, not that it was read. For delivery, see
 the conversation. `NO ANSWER from this node` means it may or may not have gone out:
