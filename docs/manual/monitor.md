@@ -1,6 +1,7 @@
 # Monitor page (MESH CONNECTIONS)
 
-Who this node can currently reach. Three tables (four when a HaLow radio is
+Who is linked to whom, and who this node can currently reach. A diagram of the
+whole mesh, then three tables (four when a HaLow radio is
 plugged in), auto-refreshed every 5s. Interface addresses live on the
 [Radios and Interfaces](radios.md) page.
 
@@ -8,11 +9,33 @@ plugged in), auto-refreshed every 5s. Interface addresses live on the
 
 Who this node can reach right now. Refreshes every 5 s.
 
+- **Diagram** — every link in the mesh. Line style = radio, thickness and colour = quality; weak links show their bars. Tap a node to list its links.
 - **Wifi / HaLow mesh peers** — nodes heard directly over that radio. **Link** = share of recent routing hellos received (100% is best). **Signal** in dBm (closer to 0 is stronger).
 - **Mesh routes** — every reachable node. **Via** `direct` or the relaying node. **Cost** 1.0 = perfect direct link; each extra hop adds about 1.0.
 - **Meshtastic Nodes** — LoRa nodes heard in the last 15 min.
 - Empty tables with an amber alert = a radio is switched off. Use **OPEN RADIOS AND INTERFACES**.
 - **LINK TEST** runs ping / throughput / traceroute to one peer.
+
+## Diagram
+
+This node is on top. Each reachable node is asked for its own list of links every
+15 s while the page is open, so links between other nodes are shown too. Quality
+is the same scale as the [home screen](home.md#nodes) bars; if the two ends of a
+link report different costs, the worse one counts.
+
+Tap a node, or press ENTER on the first row to step through them: its links are
+listed under the diagram with quality and Babel cost, the other links are dimmed.
+
+| Node box | Meaning |
+|----------|---------|
+| Thick border | This node |
+| Solid border | Reachable |
+| Dashed, `no answer` | Reachable or reported by others, but did not send its list. Only links that other nodes report are shown. |
+| Dashed, no text | Heard over LoRa only; dotted line to this node. Its other links are not known. |
+| Red, struck through | Lost less than 15 min ago |
+
+From 9 nodes on the boxes are smaller and show only the number; tap one for the
+rest.
 
 ## Radio-off alerts
 

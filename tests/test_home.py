@@ -55,6 +55,7 @@ def test_one_row_per_node_with_every_link():
     assert [(r["label"], r["links"]) for r in rows] == [
         ("0047", ["WIFI", "ETH", "LORA"]), ("0056", ["WIFI", "LORA"])]
     assert [r["mt"]["id"] for r in rows] == ["!333159b8", "!63ea0d0e"]
+    assert [r["bars"] for r in rows] == [{"WIFI": 4}, {"WIFI": 4}]   # none for ETH / LORA
 
 
 def test_renamed_radio_is_not_a_second_row():
@@ -295,3 +296,31 @@ def test_unread_count_is_not_in_the_message_text():
     items = app_js[app_js.index("function homeItems("):app_js.index("async function homeOpenRns(")]
     assert ': `${c.from ? c.from + ": " : ""}${c.text}`,' in items
     assert 'badge: n ? `● ${n}` : ""' in items
+
+
+def test_open_node_can_be_closed():
+    """Regression: the two message buttons could not be put away. Tapping the
+    node again was ignored whenever it landed during the 5 s refresh."""
+    app_js, cli_js = (WEB / "app.js").read_text(), (WEB / "cli.js").read_text()
+    page = _page(app_js, "home", "menu")
+    assert "onBlank: (S) => { homeClose(S); S.deselect(); }" in page and "onBack: (S) => homeClose(S)" in page
+    assert "onLeave: () => { HOME_OPEN = null;" in page, "still open after a chat"
+    assert "onEnter: (S) => homeToggle(S, n.key)" in app_js
+    assert "page.onBlank(S)" in cli_js and "page.onBack(S)" in cli_js
+    # show() drops a running refresh instead of being refused by it.
+    show = cli_js[cli_js.index("    show(items, selKey) {"):]
+    show = show[:show.index("\n    },")]
+    assert "state.buildSeq++" in show and "state.building = false" in show
+
+
+def test_blank_tap_never_counts_a_row_as_empty():
+    cli_js = (WEB / "cli.js").read_text()
+    assert 'ev.target.closest(".row-wrap, [data-tap], button, a, input")' in cli_js
+
+
+def test_empty_tap_removes_the_highlight_and_refresh_keeps_it_off():
+    cli_js = (WEB / "cli.js").read_text()
+    assert "deselect() { state.sel = -1; render(true); }" in cli_js
+    assert "prevSel < 0 && state.items.some(selectable)" in cli_js
+    apply = cli_js[cli_js.index("  function applyItems("):]
+    assert apply.index("if (cleared)") < apply.index("firstSelectable()")

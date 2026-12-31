@@ -66,7 +66,7 @@ Served directly by `nucleusd`. Always available.
 Running OS version.
 ```bash
 curl -s http://localhost:8080/api/v1/version
-# {"version":"0.28.1"}
+# {"version":"0.29.1"}
 ```
 
 ### `GET /api/v1/config`
@@ -168,6 +168,7 @@ unlike `/meshtastic/client/messages` it never marks a chat read.
 
 `links`: `WIFI` / `HALOW` / `ETH` / `LORA` (heard in the last 15 min). `lost`:
 no Babel route and not heard on LoRa since `last_seen`; dropped after 15 min.
+`bars`: 1-4 per direct radio link, from the Babel cost (<= 320 / 512 / 1024 / more).
 `id` is null for a plain Meshtastic radio. `rns.card` is set only when the node
 is not a contact yet (POST it to `/messaging/rns/contacts`). Chat `unread` is
 null for `rns`: those read marks live in the browser, which counts `in_ts` (times
@@ -176,13 +177,27 @@ of recent incoming messages). `now` is this node's clock.
 curl -s http://localhost:8080/api/v1/home
 # {"now":1798634900.1,
 #  "nodes":[{"key":"n47","id":47,"label":"0047","name":"","links":["WIFI","ETH","LORA"],
-#    "via":null,"lost":false,"last_seen":1798634898.9,
+#    "bars":{"WIFI":4},"via":null,"lost":false,"last_seen":1798634898.9,
 #    "mt":{"id":"!333159b8","last_heard":1798634728,"unread":0},
 #    "rns":{"hash":"fa65...","contact":true,"has_key":true,"card":null}}],
 #  "chats":[{"sys":"mt","chat":"ch0","title":"Natak","label":"ALL","from":"0047",
 #    "text":"We p","ts":1798380897.0,"mine":false,"state":"","unread":0,"in_ts":[]}],
 #  "mt":{"running":true},
 #  "rns":{"running":true,"enabled":true,"latest":{...}}, "radios":{...}}
+```
+
+### `GET /api/v1/topology`
+Every link in the mesh, for the diagram. Asks each reachable node for its
+`babel_neighbours` (cached 15 s; the first call can take 1.5 s). `cost` is the
+worse of what the two ends report, `bars` as in `/home` (null for `ETH`/`LORA`).
+Node `state`: `me`, `ok`, `waiting` (being asked), `silent` (no answer), `lora`
+(heard over LoRa only), `lost`.
+```bash
+curl -s http://localhost:8080/api/v1/topology
+# {"now":1798639159.6,
+#  "nodes":[{"key":"n42","label":"0042","name":"","state":"me","last_seen":null},
+#    {"key":"n47","label":"0047","name":"","state":"ok","last_seen":1798639158.7}],
+#  "links":[{"a":"n42","b":"n47","type":"WIFI","cost":349,"bars":3}]}
 ```
 
 ### `GET /api/v1/update/check`
@@ -192,9 +207,9 @@ local repo; `install_pending` is `true` when it differs from the running one.
 `error` holds the git message.
 ```bash
 curl -s http://localhost:8080/api/v1/update/check
-# {"installed":"0.28.1","available":"0.28.1","behind":0,"dirty":false,
+# {"installed":"0.29.1","available":"0.29.1","behind":0,"dirty":false,
 #  "offline":false,"local_head":"18f28e1","remote_head":"18f28e1",
-#  "checkout":"0.28.1","install_pending":false,"error":null}
+#  "checkout":"0.29.1","install_pending":false,"error":null}
 ```
 
 ### `POST /api/v1/update/start`

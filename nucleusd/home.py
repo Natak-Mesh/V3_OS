@@ -27,7 +27,14 @@ IDENT_RETRY_S = 30                    # re-ask a node that didn't
 
 IFACE_TAGS = {"wlan1": "WIFI", "halow0": "HALOW", "eth0": "ETH"}
 _TAG_ORDER = ("WIFI", "HALOW", "ETH", "LORA")
-BABEL_INFINITY = "65535"              # neighbour still listed, link dead
+BABEL_INFINITY = 65535                # neighbour still listed, link dead
+
+# Babel link cost -> signal-style bars. 256 = no loss either way on a radio link
+# (rxcost in babeld.conf); cost grows as 1/delivery, so these are roughly >= 80,
+# 50, 25 % getting through both ways. eth0 is a fixed cost without loss
+# measurement: up or down only, never bars.
+BARS = ((320, 4), (512, 3), (1024, 2))
+RADIO_TAGS = ("WIFI", "HALOW")
 
 # Default node names: "0047-nucleus", "0047_nuc". A bare "0047" is not enough:
 # stock Meshtastic short names are 4 hex digits and can be all numeric.
@@ -54,18 +61,35 @@ def _node_id(mesh_node: dict) -> int:
     return int(mesh_node["node"].rsplit(".", 1)[1])
 
 
+def node_ips(mesh_node: dict) -> list[str]:
+    """Addresses to try for a node's HTTP API, best first. The mesh IP answers
+    for direct neighbours; multi-hop nodes are only routable at their br-lan one."""
+    nid = _node_id(mesh_node)
+    ips = [f"10.20.1.{nid}", f"10.20.{nid}.1"]
+    return ips if mesh_node.get("direct") else ips[::-1]
+
+
+def link_cost(neighbour: dict) -> int | None:
+    try:
+        return int(neighbour.get("cost"))
+    except (TypeError, ValueError):
+        return None
+
+
+def bars(tag: str, cost: int | None) -> int | None:
+    """1-4 bars for a radio link, None where there is no loss measurement."""
+    if tag not in RADIO_TAGS or cost is None:
+        return None
+    return next((b for limit, b in BARS if cost <= limit), 1)
+
+
 # ── node identities (radio id + contact card, pulled over HTTP) ──
 
 def _learn(node: dict) -> None:
     """Ask one mesh node for its Meshtastic radio id and Reticulum card."""
     from .messaging import rns_proto
     nid = _node_id(node)
-    # The mesh IP answers for direct neighbours; multi-hop nodes are only
-    # routable at their br-lan address.
-    ips = [f"10.20.1.{nid}", f"10.20.{nid}.1"]
-    if not node.get("direct"):
-        ips.reverse()
-    for ip in ips:
+    for ip in node_ips(node):
         mt = mesh_peers.fetch_peer_json(ip, "/api/v1/meshtastic/client")
         card = mesh_peers.fetch_peer_json(ip, "/api/v1/messaging/rns/card")
         if mt is None and card is None:
@@ -115,6 +139,11 @@ def refresh_identities(mesh: list[dict]) -> None:
                      daemon=True).start()
 
 
+def identities() -> dict[int, dict]:
+    with _lock:
+        return {k: dict(v) for k, v in _idents.items()}
+
+
 # ── merge (pure) ─────────────────────────────────────────────────
 
 def match_radios(lora: list[dict], idents: dict[int, dict]) -> dict[str, int]:
@@ -157,8 +186,8 @@ def _heard(r: dict | None) -> float:
     return (r or {}).get("last_heard") or 0
 
 
-def _links(m: dict | None, r: dict | None, direct: set, now: float) -> dict:
-    """{links, via, lost, last_seen} for one node.
+def _links(m: dict | None, r: dict | None, direct: dict, now: float) -> dict:
+    """{links, bars, via, lost, last_seen} for one node. `direct` = {tag: cost}.
 
     `lost` = Babel has no route to it and LoRa has not heard it SINCE the route
     went; a LoRa packet from before the loss proves nothing.
@@ -169,22 +198,24 @@ def _links(m: dict | None, r: dict | None, direct: set, now: float) -> dict:
         if on_lora:
             links.add("LORA")
         hop = re.match(r"^10\.20\.1\.(\d+)$", m.get("via") or "")
-        return {"links": _ordered(links), "via": f"{int(hop.group(1)):04d}" if hop else None,
+        return {"links": _ordered(links),
+                "bars": {t: b for t, c in direct.items() if (b := bars(t, c))},
+                "via": f"{int(hop.group(1)):04d}" if hop else None,
                 "lost": False, "last_seen": m["last_seen"]}
     if m and not (on_lora and _heard(r) > m["last_seen"]):
-        return {"links": [], "via": None, "lost": True, "last_seen": m["last_seen"]}
-    return {"links": ["LORA"], "via": None, "lost": False, "last_seen": _heard(r)}
+        return {"links": [], "bars": {}, "via": None, "lost": True, "last_seen": m["last_seen"]}
+    return {"links": ["LORA"], "bars": {}, "via": None, "lost": False, "last_seen": _heard(r)}
 
 
 def merge_nodes(mesh: list[dict], neighbours: list[dict], lora: list[dict],
                 idents: dict[int, dict], contacts: list[dict],
                 mt_unread: dict[str, int], now: float) -> list[dict]:
     """One row per node, in a stable order (node id, then other radios by name)."""
-    direct: dict[str, set] = {}
+    direct: dict[str, dict] = {}
     for n in neighbours:
-        tag = IFACE_TAGS.get(n.get("if"))
-        if tag and n.get("ipv4") and str(n.get("cost")) != BABEL_INFINITY:
-            direct.setdefault(n["ipv4"], set()).add(tag)
+        tag, cost = IFACE_TAGS.get(n.get("if")), link_cost(n)
+        if tag and n.get("ipv4") and cost != BABEL_INFINITY:
+            direct.setdefault(n["ipv4"], {})[tag] = cost
 
     radio_node = match_radios(lora, idents)
     radio_of = {radio_node[r["id"]]: r for r in lora if r["id"] in radio_node}
@@ -208,7 +239,7 @@ def merge_nodes(mesh: list[dict], neighbours: list[dict], lora: list[dict],
             "key": f"n{nid}", "id": nid, "label": f"{nid:04d}",
             "name": _custom_name((r or {}).get("long_name"))
                     or _custom_name((card or {}).get("name")),
-            **_links(m, r, direct.get(m["node"], set()) if m else set(), now),
+            **_links(m, r, direct.get(m["node"], {}) if m else {}, now),
             "mt": mt_part((r or {}).get("id") or ident.get("mt_id"), r),
             "rns": {"hash": rns_hash, "contact": contact is not None,
                     "has_key": bool((contact or {}).get("pubkey")),
@@ -220,7 +251,8 @@ def merge_nodes(mesh: list[dict], neighbours: list[dict], lora: list[dict],
     for r in sorted(others, key=lambda r: (_radio_name(r).lower(), r["id"])):
         rows.append({
             "key": r["id"], "id": None, "label": _radio_name(r), "name": "",
-            "links": ["LORA"], "via": None, "lost": False, "last_seen": _heard(r),
+            "links": ["LORA"], "bars": {}, "via": None, "lost": False,
+            "last_seen": _heard(r),
             "mt": mt_part(r["id"], r),
             "rns": {"hash": None, "contact": False, "has_key": False, "card": None},
         })
@@ -304,8 +336,7 @@ def collect() -> dict:
     from .meshtastic import meshtastic_api as mx
     mesh = statusmod.mesh_nodes()
     refresh_identities(mesh)
-    with _lock:
-        idents = {k: dict(v) for k, v in _idents.items()}
+    idents = identities()
     overview = mx.client_overview()
     lora = mx.client_nodes()["nodes"]
     rns = _rns_data()

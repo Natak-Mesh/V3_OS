@@ -108,6 +108,17 @@
     // that mutate an item's html from an async handler while a field is being
     // edited (build(true) is refused mid-edit).
     redraw() { render(true); },
+    // Remove the highlight. It stays away over refreshes until a row is tapped
+    // or the cursor is moved; ENTER does nothing meanwhile.
+    deselect() { state.sel = -1; render(true); },
+    // Replace the item model right now, cursor on the item with key `selKey`.
+    // Unlike reload() it is never refused: a refresh that is still running is
+    // dropped, so it can't swallow the tap or undo it.
+    show(items, selKey) {
+      state.buildSeq++;
+      state.building = false;
+      applyItems(items, true, selKey);
+    },
     // Navigate to another page, optionally passing params (read as
     // state.params in the target page's build()).
     go(pageKey, params = null) { return go(pageKey, true, params); },
@@ -181,8 +192,9 @@
       const tagHtml = it.tag ? `<span class="tag">${escHtml(it.tag)}</span>` : "";
       const subHtml = it.sub ? `<span class="sub">${escHtml(it.sub)}</span>` : "";
       const badgeHtml = it.badge ? `<span class="badge">${escHtml(it.badge)}</span>` : "";
-      const rightHtml = it.right || it.badge
-        ? `<span class="right ${it.rightCls || ""}">${escHtml(it.right || "")}${badgeHtml}</span>` : "";
+      const right = it.rightHtml || escHtml(it.right || "");
+      const rightHtml = right || badgeHtml
+        ? `<span class="right ${it.rightCls || ""}">${right}${badgeHtml}</span>` : "";
       html += `<div class="row-wrap${it.half ? " row-half" : ""}" data-idx="${idx}"><div class="${cls}">` +
         `<span class="cur">${cur}</span>${leadHtml}${tagHtml}` +
         `<span class="label">${escHtml(it.label || "")}${subHtml}</span>` +
@@ -232,6 +244,10 @@
         render();
       });
     });
+
+    const tapItem = state.items.find((it) => it.onTap);
+    if (tapItem) view.querySelectorAll("[data-tap]").forEach((el) =>
+      el.addEventListener("click", () => tapItem.onTap(S, el.getAttribute("data-tap"))));
 
     // Inline row-action buttons run their own handler, not the row's activate.
     view.querySelectorAll(".row-act").forEach((btn) => {
@@ -318,6 +334,34 @@
   ["pointerup", "pointercancel"].forEach((ev) =>
     window.addEventListener(ev, () => { touchUntil = 0; }));
 
+  // A tap on the list area that hits no row, button or link: the page's
+  // onBlank(S). Rows may have redrawn already; closest() still works on them.
+  view.addEventListener("click", (ev) => {
+    if (ev.target.closest(".row-wrap, [data-tap], button, a, input")) return;
+    const page = PAGES[state.page];
+    if (page && page.onBlank) page.onBlank(S);
+  });
+
+  function applyItems(items, isRefresh, selKey) {
+    const prevSel = state.sel;
+    const prevKey = selKey || (state.items[prevSel] || {}).key;
+    // No highlight although there were rows to put it on: deselect() was used.
+    const cleared = isRefresh && !selKey && prevSel < 0 && state.items.some(selectable);
+    state.items = items || [];
+    if (cleared) {
+      state.sel = -1;
+    } else if (!isRefresh) {
+      state.sel = firstSelectable();
+      state.editing = false;
+      state.stickJump = true;  // land on the newest line when opening a log page
+    } else {
+      // Follow the same item when rows are added or removed above it.
+      const i = prevKey ? state.items.findIndex((x) => x.key === prevKey) : -1;
+      state.sel = i >= 0 ? i : selectable(state.items[prevSel]) ? prevSel : firstSelectable();
+    }
+    render(isRefresh);
+  }
+
   // ── Build (fetch a page's item model) ────────────────────────
   async function build(isRefresh) {
     const page = PAGES[state.page];
@@ -331,19 +375,7 @@
       const model = await page.build(state.params);
       if (seq !== state.buildSeq) return;  // navigated away meanwhile
       if (isRefresh && Date.now() < touchUntil) return;
-      const prevSel = state.sel;
-      const prevKey = (state.items[prevSel] || {}).key;
-      state.items = model.items || [];
-      if (!isRefresh) {
-        state.sel = firstSelectable();
-        state.editing = false;
-        state.stickJump = true;  // land on the newest line when opening a log page
-      } else {
-        // Follow the same item when rows are added or removed above it.
-        const i = prevKey ? state.items.findIndex((x) => x.key === prevKey) : -1;
-        state.sel = i >= 0 ? i : selectable(state.items[prevSel]) ? prevSel : firstSelectable();
-      }
-      render(isRefresh);
+      applyItems(model.items, isRefresh);
     } catch (e) {
       if (seq !== state.buildSeq) return;
       view.innerHTML = `<div class="content off">page error: ${escHtml(e.message)}</div>`;
@@ -384,6 +416,9 @@
   function back(to = null) {
     if (state.editing) { commitEdit(); return; }
     if (state.help) { state.help = false; render(true); return; }
+    // A page may close something of its own first: onBack(S) returns true.
+    const page = PAGES[state.page];
+    if (page && page.onBack && page.onBack(S)) return;
     let prev = state.stack.pop();
     while (to && prev && prev.page !== to) prev = state.stack.pop();
     if (prev) go(prev.page, false, prev.params);
@@ -399,7 +434,7 @@
       return adjust(it && it.type === "fnum" ? -delta : delta);
     }
     if (!state.items.length) return;
-    let i = state.sel;
+    let i = state.sel < 0 && delta < 0 ? 0 : state.sel;  // no highlight: up = last row
     for (let n = 0; n < state.items.length; n++) {
       i = (i + delta + state.items.length) % state.items.length;
       if (selectable(state.items[i])) { state.sel = i; break; }

@@ -75,6 +75,7 @@ Everything flows one direction, from one file:
 | `apply.py` | Render → diff → restart. `TARGETS` maps each template to its dest + affected units. Shared by API and CLI. |
 | `status.py` | Read-only runtime status: interfaces, unit states, Babel neighbours/routes (local-port 33123), HaLow radio-link peers (`halow0` via `iw`/`ip`, joined to Babel), mesh-node last-seen (5 s poll, lost nodes kept 15 min, in memory). |
 | `home.py` | Home screen data (`GET /api/v1/home`): one row per node merged from Babel and the LoRa node list, plus one line per Meshtastic / Reticulum conversation. Read-only. Learns each node's radio id and contact card over HTTP (cached, in memory). |
+| `topology.py` | Mesh diagram data (`GET /api/v1/topology`): merges every reachable node's own Babel neighbour list, fetched over HTTP only while the page is open. |
 | `api.py` | FastAPI app (`nucleusd`, :8080): REST API + web UI, mounts the routers below. |
 | `cli.py` | `nucleusctl` — thin wrapper over the same modules. |
 | `meshtastic/` | Radio configurator + router, first-boot radio init, CoT bridge daemon, Meshtastic client (`meshchat.py`: chats/nodes; the bridge stays the radio's only client, chat history in `/run`). |
@@ -103,6 +104,7 @@ Routers are thin HTTP layers: logic stays in the module/daemon they wrap.
 - `PUT /config` — validate + persist (does **not** apply)
 - `POST /apply?dry_run=<bool>` — render, write changed files, restart units
 - `GET /status` — interfaces / services / Babel / mesh-node last-seen
+- `GET /topology` — every link in the mesh, for the diagram
 - `GET /home` — connected nodes + conversations, for the home screen
 
 `PUT` and `apply` are separate so a client can stage and dry-run first.

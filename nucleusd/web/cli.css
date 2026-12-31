@@ -375,6 +375,57 @@ html, body {
 .row-half .row .label { min-width: 0; font-weight: bold; }
 .row-half .row .sub { font-weight: normal; }
 
+/* Link quality bars: height + empty slots carry the value, colour repeats it. */
+.bars { display: inline-flex; align-items: flex-end; gap: 2px; height: .8em; margin-left: 4px; }
+.bars i { width: 3px; background: currentColor; opacity: .3; }
+.bars i:nth-child(1) { height: 25%; }
+.bars i:nth-child(2) { height: 50%; }
+.bars i:nth-child(3) { height: 75%; }
+.bars i:nth-child(4) { height: 100%; }
+.bars i.on { opacity: 1; }
+.bars.b4, .bars.b3 { color: var(--ok); }
+.bars.b2 { color: var(--warn); }
+.bars.b1 { color: var(--off); }
+.row.sel .bars { color: var(--on-accent); }
+.link { white-space: nowrap; margin-left: 6px; }
+
+/* ── Mesh diagram ──────────────────────────────────────────── */
+.topo { display: block; width: 100%; max-width: 460px; margin: 0 auto; user-select: none; }
+.tl { stroke: var(--text-secondary); stroke-width: 3; }
+.tl.q4 { stroke: var(--ok); stroke-width: 4; }
+.tl.q3 { stroke: var(--ok); stroke-width: 2.5; }
+.tl.q2 { stroke: var(--warn); stroke-width: 2; }
+.tl.q1 { stroke: var(--off); stroke-width: 1.5; }
+.tl.t-halow { stroke-dasharray: 10 5; }
+.tl.t-eth { stroke: var(--text-primary); stroke-width: 6; }
+.tl.t-lora { stroke-dasharray: 2 5; }
+.tl.dim, .tb.dim { opacity: .2; }
+.tb rect { fill: var(--text-secondary); opacity: .4; }
+.tb rect.bg { fill: var(--bg-primary); opacity: 1; }
+.tb.q2 rect.on { fill: var(--warn); opacity: 1; }
+.tb.q1 rect.on { fill: var(--off); opacity: 1; }
+.tn { cursor: pointer; }
+.tn .hit { fill: transparent; }
+.tn .box { fill: var(--bg-card); stroke: var(--text-primary); stroke-width: 1.5; }
+.tn text {
+  fill: var(--text-primary); text-anchor: middle; font-family: var(--font);
+  font-weight: bold; font-size: calc(15px * var(--fscale));
+}
+.tn text.long { font-size: calc(11px * var(--fscale)); }
+.tn text.under { font-weight: normal; font-size: calc(10px * var(--fscale)); }
+.tn.s-me .box { stroke: var(--accent); stroke-width: 3; }
+.tn.s-lost .box { stroke: var(--off); stroke-dasharray: 4 3; }
+.tn.s-lost text { fill: var(--off); text-decoration: line-through; }
+.tn.s-lost text.under { text-decoration: none; }
+.tn.s-silent .box, .tn.s-waiting .box, .tn.s-lora .box { stroke: var(--text-secondary); stroke-dasharray: 4 3; }
+.tn.sel .box { fill: var(--accent); stroke: var(--accent); }
+.tn.sel text { fill: var(--on-accent); }
+.topo-key {
+  display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 16px; margin-top: 6px;
+  color: var(--text-secondary); font-size: calc(12px * var(--fscale));
+}
+.topo-key svg { width: 30px; height: 8px; margin-right: 6px; }
+
 /* On/off switch variant of the inline row-action (Radios page). Filled when ON,
    muted outline when OFF, warn tint when state is unknown. */
 .row .row-act.sw-on  { background: var(--ok);  color: var(--on-accent); border-color: var(--ok); }

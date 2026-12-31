@@ -311,7 +311,7 @@ function mcNodeName(n) {
 const HOME_CHATS = 6;      // newest conversations listed, so MENU stays close
 let HOME = null;           // last good answer: {d, at (ms)}
 let HOME_OPEN = null;      // key of the node whose two message buttons are shown
-let HOME_FROM_CACHE = false; // next build redraws HOME instead of fetching
+let HOME_OFFLINE = false;  // the last fetch failed; HOME is what we had before
 
 // Bounded: a phone that drops off the node's Wi-Fi must not hang the refresh.
 async function homeFetch() {
@@ -337,6 +337,27 @@ async function homeRnsReach(n) {
 function homeRnsUnread(d, hash) {
   const l = hash && d.rns.latest[hash];
   return !!l && l.direction === "in" && l.ts > (rnsReadMap()[hash] || 0);
+}
+
+// Signal-style bars for a radio link (n = 1..4, from the Babel link cost). The
+// empty ones stay visible, so "2 of 4" reads without colour.
+function barsHtml(n) {
+  return `<span class="bars b${n}" role="img" aria-label="${n} of 4">` +
+    [1, 2, 3, 4].map((i) => `<i class="${i <= n ? "on" : ""}"></i>`).join("") + `</span>`;
+}
+
+// Show or hide a node's two message buttons. Drawn at once from the last answer;
+// the reload then fills in whether Reticulum can reach it.
+function homeToggle(S, key) {
+  HOME_OPEN = HOME_OPEN === key ? null : key;
+  S.show(homeItems(HOME.d, HOME.at, HOME_OFFLINE, "checking…"), "node:" + key);
+  if (HOME_OPEN) S.reload();
+}
+// Close the open node, if any (tap on an empty spot, BACK). True if it did.
+function homeClose(S) {
+  if (!HOME || !HOME_OPEN) return false;
+  homeToggle(S, HOME_OPEN);
+  return true;
 }
 
 function homeItems(d, at, offline, reach) {
@@ -370,11 +391,13 @@ function homeItems(d, at, offline, reach) {
     const open = n.key === HOME_OPEN;
     const mtNew = n.mt.unread > 0, rnsNew = homeRnsUnread(d, n.rns.hash);
     items.push({ type: "nav", key: "node:" + n.key, cls: "home-node",
-      label: `${!open && (mtNew || rnsNew) ? "● " : ""}${n.label}${n.name ? " " + n.name : ""}`,
-      right: n.lost ? "LOST " + ago(n.last_seen, now)
-        : n.links.join(" ") + (n.via ? " via " + n.via : ""),
+      label: `${open ? "▾" : "▸"} ${!open && (mtNew || rnsNew) ? "● " : ""}${n.label}${n.name ? " " + n.name : ""}`,
+      right: n.lost ? "LOST " + ago(n.last_seen, now) : "",
+      rightHtml: n.lost ? "" : n.links.map((t) => `<span class="link">${esc(t)}` +
+        `${n.bars[t] ? barsHtml(n.bars[t]) : ""}</span>`).join(" ") +
+        (n.via ? ` <span class="link">via ${esc(n.via)}</span>` : ""),
       rightCls: n.lost ? "bad" : "good",
-      onEnter: (S) => { HOME_OPEN = open ? null : n.key; HOME_FROM_CACHE = true; return S.reload(); } });
+      onEnter: (S) => homeToggle(S, n.key) });
     if (!open) return;
     const heard = n.mt.last_heard;
     items.push({ type: "nav", key: "mt:" + n.key, half: true,
@@ -423,6 +446,132 @@ async function homeOpenRns(S, n) {
     if (!ok) return S.msg("add failed: " + (d.detail || "error"), false);
   }
   return S.go("rns_chat", { hash: n.rns.hash, host: n.name || n.label });
+}
+
+// ── Mesh diagram (MESH CONNECTIONS) ──────────────────────────────
+// Data: GET /api/v1/topology. All nodes sit on one ellipse, this node on top: a
+// node only moves when nodes come or go, not when a link changes. With many nodes
+// a line can pass behind a box; selecting a node dims the links that aren't its.
+let TOPO_SEL = null;   // key of the node whose links are listed
+
+function topoSvg(d, sel) {
+  const N = d.nodes.length, small = N > 8;
+  const bw = small ? 46 : 68, bh = small ? 26 : 36;
+  const rx = 178 - bw / 2, ry = Math.max(60, (small ? 14 : 19) * N);
+  const W = 360, H = 2 * ry + bh + 16;
+  const at = {};
+  d.nodes.forEach((n, i) => {
+    const t = (2 * Math.PI * i) / N - Math.PI / 2;
+    at[n.key] = { x: W / 2 + rx * Math.cos(t), y: H / 2 + ry * Math.sin(t) };
+  });
+  // Boxes and badges already placed: a badge goes on the middle of its line, or
+  // the nearest free spot towards the centre when nodes leave no room there.
+  const taken = d.nodes.map((n) => ({ ...at[n.key], w: bw, h: bh }));
+  const place = (x, y) => {
+    const len = Math.hypot(W / 2 - x, H / 2 - y) || 1;
+    const free = (p) => taken.every((q) =>
+      Math.abs(p.x - q.x) >= (q.w + 26) / 2 || Math.abs(p.y - q.y) >= (q.h + 21) / 2);
+    let p = { x, y };
+    for (let k = 0; k <= 60; k += 4) {
+      const c = { x: x + ((W / 2 - x) / len) * k, y: y + ((H / 2 - y) / len) * k };
+      if (free(c)) { p = c; break; }
+    }
+    taken.push({ ...p, w: 26, h: 21 });
+    return p;
+  };
+  // Links between the same two nodes run side by side.
+  const pairs = {};
+  d.links.forEach((l) => { (pairs[l.a + "|" + l.b] = pairs[l.a + "|" + l.b] || []).push(l); });
+  let lines = "", weak = "";
+  Object.values(pairs).forEach((ls) => ls.forEach((l, i) => {
+    const a = at[l.a], b = at[l.b];
+    if (!a || !b) return;
+    const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+    const off = (i - (ls.length - 1) / 2) * 9;
+    const ox = (-(b.y - a.y) / len) * off, oy = ((b.x - a.x) / len) * off;
+    const dim = sel && l.a !== sel && l.b !== sel ? " dim" : "";
+    lines += `<line class="tl t-${l.type.toLowerCase()} q${l.bars || 0}${dim}" ` +
+      `x1="${(a.x + ox).toFixed(1)}" y1="${(a.y + oy).toFixed(1)}" ` +
+      `x2="${(b.x + ox).toFixed(1)}" y2="${(b.y + oy).toFixed(1)}"/>`;
+    // Weak links carry their bars as well: colour alone fails in the night theme.
+    if (l.bars && l.bars <= 2) {
+      const c = place((a.x + b.x) / 2 + ox, (a.y + b.y) / 2 + oy);
+      const x = c.x - 9, y = c.y + 6.5;
+      weak += `<g class="tb q${l.bars}${dim}"><rect class="bg" x="${x - 4}" y="${y - 17}" width="26" height="21"/>` +
+        [1, 2, 3, 4].map((k) => `<rect class="${k <= l.bars ? "on" : ""}" x="${x + (k - 1) * 5}" ` +
+          `y="${y - k * 3.5}" width="3.5" height="${k * 3.5}"/>`).join("") + `</g>`;
+    }
+  }));
+  const boxes = d.nodes.map((n) => {
+    const p = at[n.key];
+    const cut = (s, m) => (s.length > m ? s.slice(0, m - 1) + "…" : s);
+    const label = cut(n.label, small ? 5 : 8);
+    const under = n.state === "me" ? "me" : n.state === "lost" ? "LOST" : n.name ? cut(n.name, 8)
+      : n.state === "silent" ? "no answer" : "";
+    const two = under && !small;
+    return `<g class="tn s-${n.state}${n.key === sel ? " sel" : ""}" data-tap="${esc(n.key)}">` +
+      `<rect class="hit" x="${p.x - bw / 2}" y="${p.y - 24}" width="${bw}" height="48"/>` +
+      `<rect class="box" x="${p.x - bw / 2}" y="${p.y - bh / 2}" width="${bw}" height="${bh}"/>` +
+      `<text class="${label.length > 5 || small ? "long" : ""}" x="${p.x}" y="${p.y + (two ? 0 : 5)}">${esc(label)}</text>` +
+      (two ? `<text class="under" x="${p.x}" y="${p.y + 13}">${esc(under)}</text>` : "") + `</g>`;
+  }).join("");
+  return `<svg class="topo" viewBox="0 0 ${W} ${H}">${lines}${weak}${boxes}</svg>`;
+}
+
+function topoLegend(d) {
+  const types = ["WIFI", "HALOW", "ETH", "LORA"].filter((t) => d.links.some((l) => l.type === t));
+  if (!types.length) return `<div class="off">no links to any other node</div>`;
+  return `<div class="topo-key">` + types.map((t) => `<span><svg viewBox="0 0 30 8">` +
+    `<line class="tl t-${t.toLowerCase()} q0" x1="0" y1="4" x2="30" y2="4"/></svg>${t}</span>`).join("") +
+    `</div>`;
+}
+
+// The links of the selected node, in words.
+function topoDetail(d, sel) {
+  const n = d.nodes.find((x) => x.key === sel);
+  if (!n) return `<div class="hint" style="padding-left:0">Tap a node to see its links.</div>`;
+  const label = {};
+  d.nodes.forEach((x) => { label[x.key] = x.label + (x.name ? " " + x.name : ""); });
+  const note = {
+    silent: "Not answering. Only links the other nodes report are shown.",
+    waiting: "Asking this node for its links…",
+    lost: `Lost. Last seen ${ago(n.last_seen, d.now)} ago.`,
+    lora: `Heard over LoRa only, ${ago(n.last_seen, d.now)} ago. Its other links are not known.`,
+  }[n.state];
+  let h = `<div class="page-title" style="padding-left:0">Links of ${esc(label[sel])}</div>` +
+    (note ? `<div class="warn">${esc(note)}</div>` : "");
+  const mine = d.links.filter((l) => l.a === sel || l.b === sel);
+  if (mine.length) {
+    h += `<table><tr><th>To</th><th>Link</th><th>Quality</th><th>Cost</th></tr>` + mine.map((l) => {
+      const q = l.bars ? `${barsHtml(l.bars)} ${Math.min(100, Math.round(25600 / l.cost))}%`
+        : l.type === "ETH" ? "up" : "—";
+      return `<tr><td>${esc(label[l.a === sel ? l.b : l.a])}</td><td>${esc(l.type)}</td>` +
+        `<td>${q}</td><td>${l.cost != null ? esc(l.cost) : "—"}</td></tr>`;
+    }).join("") + `</table>`;
+  }
+  return h;
+}
+
+// The diagram's page items. Tapping a node (or ENTER on the row, which steps
+// through the nodes) repaints them in place, without waiting for a fetch.
+function topoItems(d) {
+  const pic = { type: "content" }, row = { type: "nav", key: "topo" }, txt = { type: "content" };
+  const fill = () => {
+    if (!d.nodes.some((n) => n.key === TOPO_SEL)) TOPO_SEL = null;
+    const n = d.nodes.find((x) => x.key === TOPO_SEL);
+    pic.html = `<div class="content">${topoSvg(d, TOPO_SEL)}${topoLegend(d)}</div>`;
+    row.label = n ? `NODE ${n.label}${n.name ? " " + n.name : ""}` : "SHOW LINKS OF A NODE";
+    row.right = "next »";
+    txt.html = `<div class="content">${topoDetail(d, TOPO_SEL)}</div>`;
+  };
+  pic.onTap = (S, key) => { TOPO_SEL = key === TOPO_SEL ? null : key; fill(); S.redraw(); };
+  row.onEnter = (S) => {
+    const keys = d.nodes.map((n) => n.key);
+    TOPO_SEL = keys[(keys.indexOf(TOPO_SEL) + 1) % keys.length];
+    fill(); S.redraw();
+  };
+  fill();
+  return [row, pic, txt];   // row first: opening the page must not scroll past the top
 }
 
 // ── Link test page state ─────────────────────────────────────────
@@ -625,6 +774,8 @@ function meshFillFrom(cfg) {
 // `help` names the operator-manual page (docs/manual/<page>.md) whose
 // `## Quick help` section the shell's ? control shows; "<page>#<heading>"
 // shows that `## <heading>` section instead.
+// Optional: onEnter(S) / onLeave(S); onBlank(S), a tap that hits no row; onBack(S),
+// return true if BACK was used up on the page itself.
 // Item types the shell understands:
 //   nav      selectable  -> onEnter navigates
 //   button   selectable  -> onEnter runs an action
@@ -633,8 +784,10 @@ function meshFillFrom(cfg) {
 //   ftext    selectable  -> focus an <input> in edit mode
 //   content  static       -> raw html (skipped by the cursor)
 // Optional on a row: key (cursor follows it across refreshes), lead (bold name
-// column), tag (short column), right + rightCls (right column), badge (under right), sub (second line), half (half
+// column), tag (short column), right (or rightHtml, already escaped) + rightCls
+// (right column), badge (under right), sub (second line), half (half
 // width, two side by side), cls (extra CSS class).
+// A content item may have onTap(S, key): called for taps on its [data-tap=key].
 const PAGES = {
   // First screen, for use under stress: who is connected and the newest
   // messages to and from them. Everything else is behind MENU.
@@ -643,21 +796,17 @@ const PAGES = {
     help: "home",
     dynamic: 5000,
     onEnter: (S) => msgWsOpen(S),
-    onLeave: () => msgWsClose(),
+    onLeave: () => { HOME_OPEN = null; msgWsClose(); },
+    onBlank: (S) => { homeClose(S); S.deselect(); },
+    onBack: (S) => homeClose(S),
     async build() {
-      const cached = HOME_FROM_CACHE && HOME;
-      HOME_FROM_CACHE = false;
-      let offline = false;
-      if (!cached) {
-        try { HOME = { d: await homeFetch(), at: Date.now() }; }
-        catch (e) { offline = true; }
-      }
+      try { HOME = { d: await homeFetch(), at: Date.now() }; HOME_OFFLINE = false; }
+      catch (e) { HOME_OFFLINE = true; }
       if (!HOME) return { items: [{ type: "content", html: `<div class="content">` +
         `<div class="rf-alert"><b>No connection to this node.</b> Retrying…</div></div>` }] };
       const n = HOME.d.nodes.find((x) => x.key === HOME_OPEN);
-      const reach = n && !offline ? await homeRnsReach(n) : "";
-      HOME_FROM_CACHE = false;
-      return { items: homeItems(HOME.d, HOME.at, offline, reach) };
+      const reach = n && !HOME_OFFLINE ? await homeRnsReach(n) : "";
+      return { items: homeItems(HOME.d, HOME.at, HOME_OFFLINE, reach) };
     },
   },
 
@@ -701,7 +850,8 @@ const PAGES = {
     help: "monitor",
     dynamic: 5000,
     async build() {
-      const { d: st } = await jget("/api/v1/status");
+      const [{ d: st }, tp] = await Promise.all([jget("/api/v1/status"),
+        jget("/api/v1/topology").catch(() => ({ ok: false }))]);
       const meshNodes = st.mesh_nodes || [];
       const radios = st.radios || {};
       const meshOff = !!(radios.mesh && radios.mesh.on === false);
@@ -715,6 +865,9 @@ const PAGES = {
           alerts.map((a) => `<div class="rf-alert">${a}</div>`).join("") + `</div>` });
         items.push({ type: "nav", label: "» OPEN RADIOS AND INTERFACES", to: "radios" });
       }
+      if (tp.ok) items.push(...topoItems(tp.d));
+      else items.push({ type: "content", html: `<div class="content">` +
+        `<div class="warn">mesh diagram unavailable</div></div>` });
       let h = "";
 
       // Direct peers per radio: each table lists only nodes linked over THAT
