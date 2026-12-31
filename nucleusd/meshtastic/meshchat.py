@@ -253,6 +253,16 @@ class ChatStore:
         with self._lock:
             return self._db.execute(q, args).fetchone()[0]
 
+    def latest(self, ignored=()) -> list[dict]:
+        """Newest message of every chat (SQLite takes the row MAX(ts) came from)."""
+        q, args = "SELECT *, MAX(ts) FROM messages", []
+        if ignored:
+            q += f" WHERE mine = 1 OR sender NOT IN ({','.join('?' * len(ignored))})"
+            args += list(ignored)
+        with self._lock:
+            rows = self._db.execute(q + " GROUP BY chat", args).fetchall()
+        return [dict(r) for r in rows]
+
     def messages(self, chat, limit=100) -> list[dict]:
         """Newest `limit` messages of a chat, oldest first, with reactions."""
         with self._lock:

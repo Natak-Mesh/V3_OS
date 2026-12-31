@@ -1,13 +1,13 @@
 [Unit]
 Description=Reticulum Network Stack Daemon
 After=nucleus-mesh.service network-online.target
-Wants=nucleus-mesh.service network-online.target
+Wants=network-online.target
 
 [Service]
 Type=simple
 User=natak
 Group=natak
-ExecStartPre=/bin/sleep 10
+ExecStartPre=+/bin/sh -c '[ -e /run/rnsd.started ] || { sleep 10; touch /run/rnsd.started; }'
 ExecStart=/opt/nucleus/venv/bin/rnsd
 Restart=on-failure
 RestartSec=5

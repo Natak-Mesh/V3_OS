@@ -1011,6 +1011,21 @@ def client_messages(chat):
     return {'chat': chat, 'messages': out}
 
 
+def client_latest():
+    """Newest message of every chat, for the home screen.
+
+    Unlike client_messages() this never marks anything read: the home screen
+    polls it, and polling must not clear the unread marks.
+    """
+    hidden = _client_prefs().data['ignored']
+    ignored = [meshchat.parse_node_id(n) for n in hidden]
+    out = _read_store(lambda s: s.latest(ignored)) or []
+    out = [m for m in out if m['chat'] not in hidden]
+    for m in out:
+        m['from_id'] = meshchat.node_id(m['sender'])
+    return out
+
+
 def client_send(chat, text, reply_id=None):
     return _client_rpc({'cmd': 'send', 'chat': chat, 'text': text,
                         'reply_id': reply_id})

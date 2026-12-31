@@ -66,7 +66,7 @@ Served directly by `nucleusd`. Always available.
 Running OS version.
 ```bash
 curl -s http://localhost:8080/api/v1/version
-# {"version":"0.27.1"}
+# {"version":"0.29.1"}
 ```
 
 ### `GET /api/v1/config`
@@ -160,6 +160,51 @@ curl -s http://localhost:8080/api/v1/status | jq .radios
 #  "eth0_dhcp":{"on":false,"persistent":true}}
 ```
 
+### `GET /api/v1/home`
+Home screen data in one call: one row per node (Babel links merged with the LoRa
+node list) and one entry per conversation on either system with its newest
+message, newest first (`ch0`, labelled `ALL`, is always present). Read-only:
+unlike `/meshtastic/client/messages` it never marks a chat read.
+
+`links`: `WIFI` / `HALOW` / `ETH` / `LORA` (heard in the last 15 min). `lost`:
+no Babel route and not heard on LoRa since `last_seen`; dropped after 15 min.
+`bars`: 1-4 per direct radio link, from the Babel cost (<= 320 / 512 / 1024 / more).
+`id` is null for a plain Meshtastic radio. `rns.card` is set only when the node
+is not a contact yet (POST it to `/messaging/rns/contacts`). Chat `unread` is
+null for `rns`: those read marks live in the browser, which counts `in_ts` (times
+of recent incoming messages). `now` is this node's clock.
+
+`graph`: `nodes` and `links` as in `/topology`, but it never waits: other nodes are
+asked in the background every 30 s, so their links can be missing from the first
+answer. This node's own links come from its live Babel table only.
+```bash
+curl -s http://localhost:8080/api/v1/home
+# {"now":1798634900.1,
+#  "nodes":[{"key":"n47","id":47,"label":"0047","name":"","links":["WIFI","ETH","LORA"],
+#    "bars":{"WIFI":4},"via":null,"lost":false,"last_seen":1798634898.9,
+#    "mt":{"id":"!333159b8","last_heard":1798634728,"unread":0},
+#    "rns":{"hash":"fa65...","contact":true,"has_key":true,"card":null}}],
+#  "graph":{"nodes":[...],"links":[...]},
+#  "chats":[{"sys":"mt","chat":"ch0","title":"Natak","label":"ALL","from":"0047",
+#    "text":"We p","ts":1798380897.0,"mine":false,"state":"","unread":0,"in_ts":[]}],
+#  "mt":{"running":true},
+#  "rns":{"running":true,"enabled":true,"latest":{...}}, "radios":{...}}
+```
+
+### `GET /api/v1/topology`
+Every link in the mesh, for API clients (the web UI uses `graph` in `/home`). Asks each reachable node for its
+`babel_neighbours` (cached 15 s; the first call can take 1.5 s). `cost` is the
+worse of what the two ends report, `bars` as in `/home` (null for `ETH`/`LORA`).
+Node `state`: `me`, `ok`, `waiting` (being asked), `silent` (no answer), `lora`
+(heard over LoRa only), `lost`.
+```bash
+curl -s http://localhost:8080/api/v1/topology
+# {"now":1798639159.6,
+#  "nodes":[{"key":"n42","label":"0042","name":"","state":"me","last_seen":null},
+#    {"key":"n47","label":"0047","name":"","state":"ok","last_seen":1798639158.7}],
+#  "links":[{"a":"n42","b":"n47","type":"WIFI","cost":349,"bars":3}]}
+```
+
 ### `GET /api/v1/update/check`
 Compare installed version against the git remote. `checkout` is the version in the
 local repo; `install_pending` is `true` when it differs from the running one.
@@ -167,9 +212,9 @@ local repo; `install_pending` is `true` when it differs from the running one.
 `error` holds the git message.
 ```bash
 curl -s http://localhost:8080/api/v1/update/check
-# {"installed":"0.27.1","available":"0.27.1","behind":0,"dirty":false,
+# {"installed":"0.29.1","available":"0.29.1","behind":0,"dirty":false,
 #  "offline":false,"local_head":"18f28e1","remote_head":"18f28e1",
-#  "checkout":"0.27.1","install_pending":false,"error":null}
+#  "checkout":"0.29.1","install_pending":false,"error":null}
 ```
 
 ### `POST /api/v1/update/start`
@@ -553,8 +598,9 @@ persisted.
 - `DELETE /rns/heard/{dest}` — drop it from the heard list.
 - `GET /rns/latest` — newest message per peer, for contact-list previews:
   `{"ok":true,"latest":{"<hash>":{"peer":...,"text":...,"ts":...,"direction":"in"|"out","state":...}}}`.
-- `GET /rns/messages?peer=<hash>&since=<ts>` — conversation history (omit `peer`
-  for all peers merged).
+- `GET /rns/messages?peer=<hash>&since=<ts>&limit=<n>` — conversation history,
+  oldest first (omit `peer` for all peers merged). `limit` keeps the newest n; a
+  reply holds at most about 60 KB, dropping the oldest messages first.
 - `DELETE /rns/messages?peer=<hash>` — clear one conversation; the contact is kept.
 - `POST /rns/messages` — send a DM. Body `{"dest":"<lxmf hash>","text":"..."}`.
   A send **never** announces or requests a path on its own (LPI). It `400`s with

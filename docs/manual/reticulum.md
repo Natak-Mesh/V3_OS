@@ -119,7 +119,7 @@ announces across the mesh (transport is enabled on every node).
 
 ## Reticulum page
 
-The web UI's **RETICULUM** page (main menu, refreshed every 5 s) is your contact
+The web UI's **RETICULUM** page (MENU, refreshed every 5 s) is your contact
 list:
 
 - **Contacts** — saved contacts only, most recent conversation first. Each row

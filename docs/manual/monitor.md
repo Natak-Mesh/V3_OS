@@ -1,7 +1,8 @@
 # Monitor page (MESH CONNECTIONS)
 
-Who this node can currently reach. Three tables (four when a HaLow radio is
-plugged in), auto-refreshed every 5s. Interface addresses live on the
+Who this node can currently reach: three tables (four when a HaLow radio is plugged
+in), auto-refreshed every 5s. The diagram of the mesh is on the
+[home screen](home.md#diagram). Interface addresses live on the
 [Radios and Interfaces](radios.md) page.
 
 ## Quick help

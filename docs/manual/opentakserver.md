@@ -69,7 +69,7 @@ the official server is installed, and is idempotent.
 ## Web UI page
 
 When OTS is installed (`/etc/systemd/system/opentakserver.service` exists) the
-Nucleus main menu shows **OPENTAKSERVER**. The page shows:
+Nucleus MENU page shows **OPENTAKSERVER**. The page shows:
 
 - **Server / status** — `OpenTAKServer` and the `opentakserver` service state
 - **Web UI link** — `https://<host>:8444`, built from the address used to reach

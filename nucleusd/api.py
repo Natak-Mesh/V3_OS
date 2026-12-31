@@ -213,6 +213,20 @@ def get_status() -> dict:
     return statusmod.collect()
 
 
+@app.get("/api/v1/home")
+def get_home() -> dict:
+    """Home screen: one row per node + one line per conversation. Marks nothing read."""
+    from . import home as homemod
+    return homemod.collect()
+
+
+@app.get("/api/v1/topology")
+def get_topology() -> dict:
+    """Who is linked to whom over the whole mesh, for the diagram."""
+    from . import topology
+    return topology.collect()
+
+
 # --- TAK Server (optional; official OR OpenTAKServer, either/or) -------------
 # Outside the config pipeline like tailscale: presence is detected live, and the
 # cert downloads serve the files staged by nucleus-tak-setup.sh (official) or
@@ -338,22 +352,35 @@ def post_rf_ap(body: _ApBody) -> dict:
 
 
 # --- Web UI (mounted last so it doesn't shadow /api routes) -----------------
+# Without this browsers guess how long to keep the UI files, and go on showing
+# the old UI after an update. "no-cache" = keep them, but ask before each use
+# (answered with an empty 304 when nothing changed).
+_REVALIDATE = {"Cache-Control": "no-cache"}
+
+
+class _WebFiles(StaticFiles):
+    async def get_response(self, path, scope):
+        response = await super().get_response(path, scope)
+        response.headers.update(_REVALIDATE)
+        return response
+
+
 if WEB_DIR.exists():
     @app.get("/")
     def index() -> FileResponse:
-        return FileResponse(str(WEB_DIR / "index.html"))
+        return FileResponse(str(WEB_DIR / "index.html"), headers=_REVALIDATE)
 
     # The UI links to /voice (extension-less); StaticFiles won't serve that
     # without .html, so map it explicitly. Defined before the mount so it isn't
     # shadowed.
     @app.get("/voice")
     def voice_page() -> FileResponse:
-        return FileResponse(str(WEB_DIR / "voice.html"))
+        return FileResponse(str(WEB_DIR / "voice.html"), headers=_REVALIDATE)
 
     # Captive-portal landing page (ap.portal): nginx's portal port redirects
     # Android's connectivity check here.
     @app.get("/portal")
     def portal_page() -> FileResponse:
-        return FileResponse(str(WEB_DIR / "portal.html"))
+        return FileResponse(str(WEB_DIR / "portal.html"), headers=_REVALIDATE)
 
-    app.mount("/", StaticFiles(directory=str(WEB_DIR)), name="web")
+    app.mount("/", _WebFiles(directory=str(WEB_DIR)), name="web")

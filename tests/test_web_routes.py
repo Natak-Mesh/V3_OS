@@ -31,6 +31,17 @@ def test_index_route_serves_shell():
     assert 'id="shell"' in r.text
 
 
+def test_browser_rechecks_ui_files_after_an_update():
+    """Regression: no Cache-Control was sent, so browsers kept showing the old UI
+    after a node update. An unchanged file must still cost only a 304."""
+    for path in ("/", "/voice", "/portal", "/app.js", "/cli.js", "/cli.css", "/terminus.woff2"):
+        r = client.get(path)
+        assert r.status_code == 200 and r.headers["cache-control"] == "no-cache", path
+    r = client.get("/app.js")
+    again = client.get("/app.js", headers={"If-None-Match": r.headers["etag"]})
+    assert again.status_code == 304 and again.headers["cache-control"] == "no-cache"
+
+
 def test_web_pages_have_no_flask_template_residue():
     """The web UI is served as static files, not Jinja/Flask templates. A ported
     page carrying `url_for(...)` or `{{ ... }}` renders those literally (broken

@@ -108,6 +108,19 @@
     // that mutate an item's html from an async handler while a field is being
     // edited (build(true) is refused mid-edit).
     redraw() { render(true); },
+    // Remove the highlight. It stays away over refreshes until a row is tapped
+    // or the cursor is moved; ENTER does nothing meanwhile.
+    deselect() { state.sel = -1; render(true); },
+    // Replace the item model right now, cursor on the item with key `selKey`.
+    // Unlike reload() it is never refused: a refresh that is still running is
+    // dropped, so it can't swallow the tap or undo it.
+    show(items, selKey) {
+      state.buildSeq++;
+      state.building = false;
+      applyItems(items, true, selKey);
+    },
+    // Scroll the item with this key into view, e.g. rows that just appeared.
+    reveal(key) { scrollIdxIntoView(state.items.findIndex((x) => x.key === key)); },
     // Navigate to another page, optionally passing params (read as
     // state.params in the target page's build()).
     go(pageKey, params = null) { return go(pageKey, true, params); },
@@ -138,7 +151,8 @@
   // the viewport where the operator parked it instead of snapping back to the
   // selected row.
   function render(keepScroll = false) {
-    let html = `<div class="page-title">${(PAGES[state.page] || {}).title || ""}</div>`;
+    const title = (PAGES[state.page] || {}).title;
+    let html = title ? `<div class="page-title">${title}</div>` : "";
     if (state.help) {
       html += `<div class="content help-panel">` +
         (helpCache[helpKey()] || `<div class="off">loading help…</div>`) + `</div>`;
@@ -153,7 +167,7 @@
       // Per-type class so CSS can distinguish section headers, command buttons
       // and editable variable rows (fselect/fnum/ftext) at a glance.
       const cls = "row row-" + it.type + (it.section ? " row-section" : "") +
-        (sel ? " sel" : "") + (editing ? " editing" : "");
+        (it.cls ? " " + it.cls : "") + (sel ? " sel" : "") + (editing ? " editing" : "");
       const cur = sel ? "&gt;" : "";
       let valHtml = "";
       if (it.type === "fselect" || it.type === "fnum" || it.type === "ftext") {
@@ -176,9 +190,17 @@
         actHtml = `<button class="${actCls}" data-act="${idx}">` +
           `${escHtml(it.action.label || "GO")}</button>`;
       }
-      html += `<div class="row-wrap" data-idx="${idx}"><div class="${cls}">` +
-        `<span class="cur">${cur}</span>` +
-        `<span class="label">${escHtml(it.label || "")}</span>${valHtml}${actHtml}</div></div>`;
+      const leadHtml = it.lead ? `<span class="lead">${escHtml(it.lead)}</span>` : "";
+      const tagHtml = it.tag ? `<span class="tag">${escHtml(it.tag)}</span>` : "";
+      const subHtml = it.sub ? `<span class="sub">${escHtml(it.sub)}</span>` : "";
+      const badgeHtml = it.badge ? `<span class="badge">${escHtml(it.badge)}</span>` : "";
+      const right = it.rightHtml || escHtml(it.right || "");
+      const rightHtml = right || badgeHtml
+        ? `<span class="right ${it.rightCls || ""}">${right}${badgeHtml}</span>` : "";
+      html += `<div class="row-wrap${it.half ? " row-half" : ""}" data-idx="${idx}"><div class="${cls}">` +
+        `<span class="cur">${cur}</span>${leadHtml}${tagHtml}` +
+        `<span class="label">${escHtml(it.label || "")}${subHtml}</span>` +
+        `${rightHtml}${valHtml}${actHtml}</div></div>`;
     });
 
     // Preserve focus + caret across rebuilds (dynamic refresh / WS push) so a
@@ -210,7 +232,8 @@
     }
     state.stickJump = false;
 
-    // Row taps: select, then activate/edit (rows stay directly tappable).
+    // Row taps: links open on the first tap. Buttons and fields select first,
+    // then activate/edit, so a stray tap can't transmit, reboot or change a value.
     view.querySelectorAll(".row-wrap").forEach((el) => {
       const idx = parseInt(el.getAttribute("data-idx"), 10);
       el.addEventListener("click", (ev) => {
@@ -219,9 +242,14 @@
         if (state.sel === idx && !state.editing) return activate();
         state.editing = false;
         state.sel = idx;
+        if (state.items[idx].type === "nav") return activate();
         render();
       });
     });
+
+    const tapItem = state.items.find((it) => it.onTap);
+    if (tapItem) view.querySelectorAll("[data-tap]").forEach((el) =>
+      el.addEventListener("click", () => tapItem.onTap(S, el.getAttribute("data-tap"))));
 
     // Inline row-action buttons run their own handler, not the row's activate.
     view.querySelectorAll(".row-act").forEach((btn) => {
@@ -243,12 +271,29 @@
     if (composeIdx < 0) { dock.innerHTML = ""; dock.style.display = "none"; return; }
     const it = state.items[composeIdx];
     dock.style.display = "";
-    dock.innerHTML =
+    // Who it goes to stands right above the text, with the result of the last send.
+    const head =
+      (it.to ? `<div class="compose-to"><span>${escHtml(it.to)}</span>` +
+        (it.toAction ? `<button class="compose-act compose-to-act">${escHtml(it.toAction.label)}</button>` : "") +
+        (it.action ? `<button class="compose-act">${escHtml(it.action.label)}</button>` : "") + `</div>` : "") +
+      (it.note ? `<div class="compose-note ${it.noteCls || ""}">${escHtml(it.note)}</div>` : "");
+    const wireAct = () => {
+      const near = dock.querySelector(".compose-to-act");
+      if (near) near.addEventListener("click", () => it.toAction.onRun(S));
+      const act = dock.querySelector(".compose-act:not(.compose-to-act)");
+      if (act) act.addEventListener("click", () => it.action.onRun(S));
+    };
+    if (it.off) {
+      dock.innerHTML = head + `<div class="compose-row compose-off"><span>${escHtml(it.off)}</span></div>`;
+      return wireAct();
+    }
+    dock.innerHTML = head +
       `<div class="compose-row">` +
       `<input id="compose-input" class="compose-input"` +
       ` value="${escAttr(it.value)}"` + (it.max ? ` maxlength="${it.max}"` : "") +
       ` placeholder="${escAttr(it.placeholder || "")}">` +
       `<button class="compose-send">${escHtml(it.sendLabel || "Send")}</button></div>`;
+    wireAct();
     const compose = document.getElementById("compose-input");
     compose.addEventListener("input", () => {
       it.value = compose.value;
@@ -294,10 +339,49 @@
     setTimeout(repinLog, 350);
   });
 
-  function scrollSelIntoView() {
+  function scrollSelIntoView() { scrollIdxIntoView(state.sel); }
+  function scrollIdxIntoView(idx) {
     const rows = Array.from(view.querySelectorAll(".row-wrap"));
-    const el = rows.find((r) => parseInt(r.getAttribute("data-idx"), 10) === state.sel);
+    const el = rows.find((r) => parseInt(r.getAttribute("data-idx"), 10) === idx);
     if (el && el.scrollIntoView) el.scrollIntoView({ block: "nearest" });
+  }
+
+  // A refresh redraws every row, so one landing between finger-down and
+  // finger-up would drop the tap or put another row under it. Hold refreshes
+  // while a finger is down (time-limited, in case the release is never seen).
+  let touchUntil = 0;
+  [view, dock].forEach((el) =>
+    el.addEventListener("pointerdown", () => { touchUntil = Date.now() + 1500; }));
+  ["pointerup", "pointercancel"].forEach((ev) =>
+    window.addEventListener(ev, () => { touchUntil = 0; }));
+
+  // A tap on the list area that hits no row, button or link: the page's
+  // onBlank(S). Rows may have redrawn already; closest() still works on them.
+  view.addEventListener("click", (ev) => {
+    if (ev.target.closest(".row, .row-wrap, [data-tap], button, a, input")) return;
+    const page = PAGES[state.page];
+    if (page && page.onBlank) page.onBlank(S);
+  });
+
+  function applyItems(items, isRefresh, selKey) {
+    const prevSel = state.sel;
+    const prevKey = selKey || (state.items[prevSel] || {}).key;
+    // No highlight although there were rows to put it on: deselect() was used.
+    const cleared = isRefresh && !selKey && prevSel < 0 && state.items.some(selectable);
+    state.items = items || [];
+    if (cleared) {
+      state.sel = -1;
+    } else if (!isRefresh) {
+      state.sel = firstSelectable();
+      state.editing = false;
+      state.stickJump = true;  // land on the newest line when opening a log page
+    } else {
+      // Follow the same item when rows are added or removed above it.
+      const i = prevKey ? state.items.findIndex((x) => x.key === prevKey) : -1;
+      state.sel = i >= 0 ? i : selectable(state.items[prevSel]) ? prevSel : firstSelectable();
+    }
+    render(isRefresh);
+    if (!isRefresh && (PAGES[state.page] || {}).openAtTop) view.scrollTop = 0;
   }
 
   // ── Build (fetch a page's item model) ────────────────────────
@@ -312,16 +396,8 @@
     try {
       const model = await page.build(state.params);
       if (seq !== state.buildSeq) return;  // navigated away meanwhile
-      const prevSel = state.sel;
-      state.items = model.items || [];
-      if (!isRefresh) {
-        state.sel = firstSelectable();
-        state.editing = false;
-        state.stickJump = true;  // land on the newest line when opening a log page
-      } else {
-        state.sel = selectable(state.items[prevSel]) ? prevSel : firstSelectable();
-      }
-      render(isRefresh);
+      if (isRefresh && Date.now() < touchUntil) return;
+      applyItems(model.items, isRefresh);
     } catch (e) {
       if (seq !== state.buildSeq) return;
       view.innerHTML = `<div class="content off">page error: ${escHtml(e.message)}</div>`;
@@ -362,6 +438,9 @@
   function back(to = null) {
     if (state.editing) { commitEdit(); return; }
     if (state.help) { state.help = false; render(true); return; }
+    // A page may close something of its own first: onBack(S) returns true.
+    const page = PAGES[state.page];
+    if (page && page.onBack && page.onBack(S)) return;
     let prev = state.stack.pop();
     while (to && prev && prev.page !== to) prev = state.stack.pop();
     if (prev) go(prev.page, false, prev.params);
@@ -377,7 +456,7 @@
       return adjust(it && it.type === "fnum" ? -delta : delta);
     }
     if (!state.items.length) return;
-    let i = state.sel;
+    let i = state.sel < 0 && delta < 0 ? 0 : state.sel;  // no highlight: up = last row
     for (let n = 0; n < state.items.length; n++) {
       i = (i + delta + state.items.length) % state.items.length;
       if (selectable(state.items[i])) { state.sel = i; break; }
