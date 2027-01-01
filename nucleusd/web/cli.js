@@ -197,10 +197,14 @@
       const right = it.rightHtml || escHtml(it.right || "");
       const rightHtml = right || badgeHtml
         ? `<span class="right ${it.rightCls || ""}">${right}${badgeHtml}</span>` : "";
+      // Neighbouring half-width rows share one block, so they stay side by side
+      // on `fill` pages, where every child of #view is a full-width flex item.
+      if (it.half && !(state.items[idx - 1] || {}).half) html += `<div>`;
       html += `<div class="row-wrap${it.half ? " row-half" : ""}" data-idx="${idx}"><div class="${cls}">` +
         `<span class="cur">${cur}</span>${leadHtml}${tagHtml}` +
         `<span class="label">${escHtml(it.label || "")}${subHtml}</span>` +
         `${rightHtml}${valHtml}${actHtml}</div></div>`;
+      if (it.half && !(state.items[idx + 1] || {}).half) html += `</div>`;
     });
 
     // Preserve focus + caret across rebuilds (dynamic refresh / WS push) so a
@@ -217,6 +221,7 @@
     // Bottom-anchor the log (newest line sits directly above the compose box)
     // so a keyboard pushing the page up never hides it off the top.
     view.classList.toggle("stick-bottom", !!stick);
+    view.classList.toggle("fill", !!(PAGES[state.page] || {}).fill);
     const wasAtBottom =
       view.scrollHeight - view.scrollTop - view.clientHeight < 24;
     const prevScroll = view.scrollTop;
@@ -271,29 +276,12 @@
     if (composeIdx < 0) { dock.innerHTML = ""; dock.style.display = "none"; return; }
     const it = state.items[composeIdx];
     dock.style.display = "";
-    // Who it goes to stands right above the text, with the result of the last send.
-    const head =
-      (it.to ? `<div class="compose-to"><span>${escHtml(it.to)}</span>` +
-        (it.toAction ? `<button class="compose-act compose-to-act">${escHtml(it.toAction.label)}</button>` : "") +
-        (it.action ? `<button class="compose-act">${escHtml(it.action.label)}</button>` : "") + `</div>` : "") +
-      (it.note ? `<div class="compose-note ${it.noteCls || ""}">${escHtml(it.note)}</div>` : "");
-    const wireAct = () => {
-      const near = dock.querySelector(".compose-to-act");
-      if (near) near.addEventListener("click", () => it.toAction.onRun(S));
-      const act = dock.querySelector(".compose-act:not(.compose-to-act)");
-      if (act) act.addEventListener("click", () => it.action.onRun(S));
-    };
-    if (it.off) {
-      dock.innerHTML = head + `<div class="compose-row compose-off"><span>${escHtml(it.off)}</span></div>`;
-      return wireAct();
-    }
-    dock.innerHTML = head +
+    dock.innerHTML =
       `<div class="compose-row">` +
       `<input id="compose-input" class="compose-input"` +
       ` value="${escAttr(it.value)}"` + (it.max ? ` maxlength="${it.max}"` : "") +
       ` placeholder="${escAttr(it.placeholder || "")}">` +
       `<button class="compose-send">${escHtml(it.sendLabel || "Send")}</button></div>`;
-    wireAct();
     const compose = document.getElementById("compose-input");
     compose.addEventListener("input", () => {
       it.value = compose.value;

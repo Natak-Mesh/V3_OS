@@ -258,7 +258,7 @@ def _page(app_js, key, nxt):
 
 def _items():
     app_js = (WEB / "app.js").read_text()
-    return app_js[app_js.index("function homeItems("):app_js.index("async function homePickRns(")]
+    return app_js[app_js.index("function homeItems("):app_js.index("async function homeAddRns(")]
 
 
 def test_config_lives_behind_menu_not_on_home():
@@ -269,8 +269,6 @@ def test_config_lives_behind_menu_not_on_home():
         assert f'to: "{page}"' in menu or (page == "tak" and "to: \"tak\"" in menu), page
     items = _items()
     assert 'to: "menu"' in items
-    # Unread conversations and ALL are never cut off by the length limit.
-    assert 'if (i >= HOME_CHATS && !n && c.label !== "ALL") return;' in items
     for page in ("config", "tailscale", "update", "node"):
         assert f'to: "{page}"' not in items, page
 
@@ -280,6 +278,56 @@ def test_home_never_picks_the_messaging_system():
     items = _items()
     assert "`MESHTASTIC${" in items and "`RETICULUM${" in items
     assert '"/api/v1/meshtastic/client/messages"' not in items
+
+
+def test_unread_direct_message_is_a_dot_under_its_node():
+    """The dot and the ● on the two buttons come from one rule, so they agree."""
+    app_js, items = (WEB / "app.js").read_text(), _items()
+    assert "return { mt: n.mt.unread > 0, rns: homeRnsUnread(d, n.rns.hash) };" in app_js
+    assert "topoSvg(graph, HOME_SEL, dots)" in items and "return u.mt || u.rns;" in items
+    assert 'dots.has(n.key) ? `<circle class="dot"' in app_js
+    assert ".tn .dot {" in (WEB / "cli.css").read_text()
+    assert 'MESHTASTIC${unread.mt ? " ●"' in items and 'RETICULUM${unread.rns ? " ●"' in items
+
+
+def test_message_buttons_open_the_conversation():
+    """One tap to the log, with or without an unread message."""
+    app_js, items = (WEB / "app.js").read_text(), _items()
+    assert 'onEnter: (S) => n.mt.id ? S.go("mc_chat", { chat: n.mt.id, title: name })' in items
+    assert 'unread.rns || n.rns.contact ? S.go("rns_chat", { hash: n.rns.hash, host: name })' in items
+    add = app_js[app_js.index("async function homeAddRns("):app_js.index("// ── Mesh diagram (home screen)")]
+    assert add.index("if (!ok)") < add.index('S.go("rns_chat"'), "opened although the add failed"
+    assert add.index("if (HOME_SEL !== n.key) return;") < add.index('S.go("rns_chat"')
+
+
+def test_only_unread_messages_that_show_nowhere_else_are_listed():
+    """A node that is gone has no dot, so its unread message must stay listed."""
+    items = _items()
+    assert "if (!n || c.chat === HOME_GROUP || hasDot(c)) return;" in items
+    assert '(c.sys === "mt" ? x.mt.id : x.rns.hash) === c.chat' in items
+    assert 'head("Messages"' not in items
+
+
+def test_group_channel_is_one_bar_that_opens_its_chat():
+    """Always there, and the home screen has no message box of its own."""
+    items = _items()
+    assert 'label: "GROUP CHANNEL (MT)"' in items and 'type: "compose"' not in items
+    assert 'badge: all.unread ? `● ${all.unread}` : ""' in items
+    assert 'S.go("mc_chat", { chat: all.chat, title: all.title })' in items
+
+
+def test_diagram_takes_the_free_height():
+    app_js, css = (WEB / "app.js").read_text(), (WEB / "cli.css").read_text()
+    assert "fill: true," in _page(app_js, "home", "menu")
+    assert 'view.classList.toggle("fill", !!(PAGES[state.page] || {}).fill);' in (WEB / "cli.js").read_text()
+    assert "#view.fill > .topo-box { flex-grow: 1; }" in css
+    assert '<div class="topo-box" style="min-height:' in app_js, "labels overlap on a short screen"
+
+
+def test_unread_belongs_to_the_node_that_sent_it():
+    rows = merge([mesh(47), mesh(56)], unread={"!63ea0d0e": 2, "ch0": 5},
+                 lora=[radio("!63ea0d0e", "0056-nucleus"), radio("!333159b8", "0047-nucleus")])
+    assert [(r["label"], r["mt"]["unread"]) for r in rows] == [("0047", 0), ("0056", 2)]
 
 
 def test_links_open_on_first_tap_buttons_do_not():
@@ -302,8 +350,8 @@ def test_meshtastic_draft_is_per_chat():
 def test_unread_count_is_not_in_the_message_text():
     """Regression: "● 2 Need pickup" read as two people needing pickup."""
     items = _items()
-    assert ': `${c.from ? c.from + ": " : ""}${c.text}`,' in items
-    assert 'badge: n ? `● ${n}` : ""' in items
+    assert 'label: `${c.from ? c.from + ": " : ""}${c.text}`,' in items
+    assert 'badge: `● ${n}`' in items
 
 
 def test_open_node_can_be_closed():
@@ -335,7 +383,7 @@ def test_empty_tap_removes_the_highlight_and_refresh_keeps_it_off():
     assert apply.index("if (cleared)") < apply.index("firstSelectable()")
 
 
-# ── diagram + message box ───────────────────────────────────────
+# ── diagram ───────────────────────────────────────
 
 def test_home_answer_carries_the_diagram(live):
     g = live.get("/api/v1/home").json()["graph"]
@@ -343,36 +391,9 @@ def test_home_answer_carries_the_diagram(live):
     assert [(x["a"], x["b"], x["type"], x["bars"]) for x in g["links"]] == [("n42", "n47", "WIFI", 4)]
 
 
-def _compose():
-    app_js = (WEB / "app.js").read_text()
-    return app_js[app_js.index("function homeCompose("):app_js.index("async function homeSend(")]
-
-
-def test_message_box_names_its_recipient_and_starts_at_all():
-    app_js = (WEB / "app.js").read_text()
-    assert "let HOME_TO = HOME_ALL;" in app_js and 'chat: "ch0", label: "ALL"' in app_js
-    assert "HOME_TO = HOME_ALL;" in _page(app_js, "home", "menu"), "old recipient kept after leaving"
-    assert "to: `TO: ${to.label} (${" in _compose()
-    assert "items.push(homeCompose(d));" in _items()
-
-
-def test_no_sending_to_all_while_another_node_is_selected():
-    """Text meant for the selected node must not go to everyone."""
-    box = _compose()
-    assert box.index("if (sel && to.key !== sel.key)") < box.index("onSubmit")
-    assert "if (it.off) {" in (WEB / "cli.js").read_text(), "box without a recipient still has an input"
-
-
-def test_message_box_draft_is_per_recipient_and_kept_on_failure():
-    app_js = (WEB / "app.js").read_text()
-    assert 'drafts[to.chat] || ""' in _compose() and "drafts[to.chat] = v;" in _compose()
-    send = app_js[app_js.index("async function homeSend("):app_js.index("function homeItems(")]
-    assert "NOT SENT to" in send and "drafts[to.chat] = text;" in send
-
-
 def test_busy_lora_area_is_folded_but_never_unread_or_nucleus_nodes():
     app_js = (WEB / "app.js").read_text()
-    fn = app_js[app_js.index("function homeGraph("):app_js.index("function homeCompose(")]
+    fn = app_js[app_js.index("function homeGraph("):app_js.index("function homeItems(")]
     assert "rows[g.key].id != null || rows[g.key].mt.unread > 0" in fn
     assert "HOME_SHOWN - d.graph.nodes.filter(always).length" in fn
 
@@ -381,22 +402,20 @@ def test_node_bar_only_displays():
     """Nodes are picked in the diagram; the bar under it shows the picked one."""
     items = _items()
     assert '{ type: "content", html: `<div class="row home-node">' in items
-    assert '"SELECT A NODE"' in items and '"SELECTED NODE: " + esc(' in items
+    assert "SELECT A NODE" not in items and '"SELECTED NODE: " + esc(' in items
     for gone in ("next node", "step through", 'key: "node"'):
         assert gone not in items, gone
 
 
 def test_selecting_a_node_moves_nothing():
-    """Regression: the two buttons pushed the messages down, the message box changed
-    height, and MESHTASTIC lit up as if it had been chosen."""
+    """Regression: the two buttons pushed the messages down, and MESHTASTIC lit up as if it had been chosen."""
     app_js, css = (WEB / "app.js").read_text(), (WEB / "cli.css").read_text()
     assert 'if (!n) items.push({ type: "content", html: `<div class="row-half home-slot"' in _items()
     assert ".home-slot { visibility: hidden; }" in css
     # A wrapped "✓ MESHTASTIC" made the buttons taller (htop theme, 360 px).
     assert ".row-half .row .label, .row-half .row .sub { overflow: hidden;" in css
     assert "#view .row-half .row { border:" in css, "htop theme drops the bottom border"
-    assert 'class="compose-row compose-off"' in (WEB / "cli.js").read_text()
-    select = app_js[app_js.index("function homeSelect("):app_js.index("function homeTo(")]
+    select = app_js[app_js.index("function homeSelect("):app_js.index("function homeBack(")]
     assert "S.deselect();" in select and '"mt:"' not in select
 
 
@@ -405,16 +424,3 @@ def test_lora_shows_when_it_was_last_heard():
     assert 't === "LORA" ? `(${ago(n.mt.last_heard, now)})`' in _items()
     row = merge(lora=[radio("!21d40047", "Bob", NOW - 120)])[0]
     assert row["links"] == ["LORA"] and row["mt"]["last_heard"] == NOW - 120
-
-
-def test_path_request_from_the_message_box():
-    """Only for Reticulum, only on a press, one request per press."""
-    app_js, cli_js = (WEB / "app.js").read_text(), (WEB / "cli.js").read_text()
-    assert 'toAction: to.sys === "rns" ? { label: "REQ PATH"' in _compose()
-    assert app_js.count("homeReqPath(S, to)") == 2, "defined once, called only by the button"
-    fn = app_js[app_js.index("async function homeReqPath("):app_js.index("async function homeSend(")]
-    assert fn.count('jsend("POST"') == 1 and "if (HOME_ASKING) return;" in fn
-    loop = fn[fn.index("for (let i"):]
-    assert "jsend" not in loop and "jget(url)" in loop, "waiting must not transmit"
-    assert "if (HOME_NOTE !== mine" in loop, "must not overwrite the result of a send"
-    assert "it.toAction.onRun(S)" in cli_js
