@@ -1,7 +1,7 @@
 # Home screen
 
-The first screen: who is connected and how well, your conversations, and a message
-box. Everything else (voice, radios, configuration, update) is behind **» MENU**.
+The first screen: who is connected and how well, and who sent you a message.
+Everything else (voice, radios, configuration, update) is behind **» MENU**.
 Refreshes every 5 s; Reticulum messages appear at once.
 
 ## Quick help
@@ -9,13 +9,12 @@ Refreshes every 5 s; Reticulum messages appear at once.
 - **Diagram** — who is linked to whom. `me` = this node. Solid line = good link, dashed = weak, dotted = LoRa only. Tap a node for its radios.
 - **Bars** — shown for the selected node: how much gets through on that radio link, both ways. 4 = good, 1 = barely working.
 - **Red, struck through** — lost: gone on every link. Tap it to see for how long. It goes away after 15 min.
-- **Message box** — the **TO:** line says who gets it. It starts at **ALL**: everyone on the Meshtastic primary channel.
-- **Message one node** — tap it, then choose **MESHTASTIC** or **RETICULUM**. The line under each says whether it can be reached now. **BACK TO ALL** (or **ALL**) returns to everyone.
-- **REQ PATH** — with Reticulum chosen: asks the network how to reach that node. Use it when RETICULUM says `no path`.
+- **Dot under a node** — it sent you a direct message you have not read. Tap the node: the button with **●** is the system it came in on. Press that button to read it and reply.
+- **GROUP CHANNEL (MT)** — opens the group chat: everyone on the Meshtastic primary channel. Read and write there; **BACK** returns here. **● 2** = 2 unread.
+- **Message one node** — tap it, then press **MESHTASTIC** or **RETICULUM** to open that conversation. The line under each says whether it can be reached now. **BACK** returns here.
 - **RETICULUM: ADD** saves the node as a contact first.
-- **NOT SENT** — the message did not go out. The text is kept: press **SEND** again.
-- **Messages** — one line per conversation, newest first. `MT` = Meshtastic, `RNS` = Reticulum. Tap a line to read it all and reply.
-- **● 2** under the time = 2 unread. **FAILED** = your last message was not delivered.
+- **no path** under RETICULUM — open the conversation and press **REQ PATH**.
+- **A message line above MENU** — an unread message with no node to put a dot under: another channel, or a node no longer in the diagram. `MT` = Meshtastic, `RNS` = Reticulum. Tap it to read and reply.
 - **MENU** — voice, radios, configuration, update, node settings.
 
 ## Diagram
@@ -39,27 +38,13 @@ Babel cost). [MESH CONNECTIONS](monitor.md) has the numbers per radio.
 | Grey number | Heard over LoRa only, or it did not send its list of links |
 | Red, struck through | Lost less than 15 min ago |
 | Thick border | Selected |
+| Dot under the node | Unread direct message from it |
 
-From 9 nodes on the text is smaller.
+The diagram fills the free height of the screen. From 9 nodes on the text is smaller.
 
 Plain Meshtastic radios are folded into one `+13` entry when there would be more than
 about 8 nodes; tap it for the full list. Nucleus nodes and radios with unread messages
 are never folded.
-
-## Message box
-
-Each recipient keeps its own unsent text. While a node is selected but no system is
-chosen, nothing can be sent, so text for one node can't go to everyone. Leaving the
-screen sets the box back to ALL.
-
-**REQ PATH** sends one path request per press, over every Reticulum interface. The box
-says when a path is found, or `no path to 0047 yet` after about 30 s. Over slow radios
-the answer can come later: the line under RETICULUM changes to `reachable`. A request
-drops the old path first, so don't press it when the node is already reachable.
-
-`sent to` means this node accepted the message, not that it was read. For delivery, see
-the conversation. `NO ANSWER from this node` means it may or may not have gone out:
-look at the list before sending again.
 
 ## Nodes
 
@@ -95,10 +80,15 @@ are listed by name. Ignored radios are hidden unless the node is also on the mes
 
 ## Messages
 
-The 6 newest conversations are listed, plus `ALL` and any older one with unread
-messages. A node you talk to on both systems has two lines, one `MT` and one
-`RNS`. Other Meshtastic channels show as `#name`. For older conversations use
-MENU › MESHTASTIC › CHATS or MENU › RETICULUM.
+Direct messages are shown in the diagram, as a dot under the node. Opening the
+conversation with the button marked **●** clears it.
+
+Group messages are behind the **GROUP CHANNEL (MT)** bar.
+
+Other Meshtastic channels (`#name`) and direct messages from nodes that are not in the
+diagram get a line above MENU while they are unread; `● 2` under the time = 2 unread.
+For conversations you have already read use MENU › MESHTASTIC › CHATS or
+MENU › RETICULUM.
 
 Meshtastic history is cleared on every boot; Reticulum history is kept.
 Meshtastic read marks are stored on the node, Reticulum read marks in the browser.

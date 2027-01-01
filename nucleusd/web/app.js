@@ -308,16 +308,12 @@ function mcNodeName(n) {
 
 // ── Home screen ──────────────────────────────────────────────────
 // Data: GET /api/v1/home (nodes, diagram and chats, already merged server-side).
-const HOME_CHATS = 6;      // newest conversations listed, so MENU stays close
 const HOME_SHOWN = 7;      // plain LoRa radios beyond this many nodes are folded
-const HOME_ALL = { sys: "mt", chat: "ch0", label: "ALL" };
+const HOME_GROUP = "ch0";  // Meshtastic primary channel: everyone
 let HOME = null;           // last good answer: {d, at (ms)}
 let HOME_ON = false;       // the home screen is the open page
 let HOME_SEL = null;       // key of the selected node
 let HOME_REACH = "";       // can Reticulum reach the selected node
-let HOME_TO = HOME_ALL;    // who the message box sends to: {sys, chat, label, key}
-let HOME_NOTE = null;      // result of the last send: {text, cls, until (ms)}
-let HOME_ASKING = false;   // a path request is being handed to Reticulum
 let HOME_TIMER = null;     // early refresh after opening
 let HOME_OFFLINE = false;  // the last fetch failed; HOME is what we had before
 
@@ -362,6 +358,12 @@ function homeUnread(d, c) {
   return Math.max(1, c.in_ts.filter((t) => t > read).length);
 }
 
+// Which systems have an unread direct message from this node. Drives the dot under
+// it in the diagram and the ● on its two message buttons, so they always agree.
+function homeNodeUnread(d, n) {
+  return { mt: n.mt.unread > 0, rns: homeRnsUnread(d, n.rns.hash) };
+}
+
 // Redraw at once from the last answer. Does nothing after the page was left.
 function homeDraw(S, selKey) {
   if (HOME_ON && HOME) S.show(homeItems(HOME.d, HOME.at, HOME_OFFLINE, HOME_REACH), selKey);
@@ -380,22 +382,10 @@ function homeSelect(S, key) {
   S.reload();
 }
 
-// Point the message box at someone and put the cursor in it.
-function homeTo(S, to) {
-  HOME_TO = to;
-  HOME_NOTE = null;
-  homeDraw(S);
-  const box = document.getElementById("compose-input");
-  if (box) box.focus();
-}
-
-// BACK: first closes the selected node, then returns the message box to ALL.
+// BACK: closes the selected node first.
 function homeBack(S) {
-  if (HOME_SEL) { homeSelect(S, null); return true; }
-  if (HOME_TO === HOME_ALL) return false;
-  HOME_TO = HOME_ALL;
-  HOME_NOTE = null;
-  homeDraw(S);
+  if (!HOME_SEL) return false;
+  homeSelect(S, null);
   return true;
 }
 
@@ -413,95 +403,6 @@ function homeGraph(d) {
   const kept = new Set(nodes.map((g) => g.key));
   if (folded) nodes.push({ key: "more", label: "+" + folded, name: "", state: "lora" });
   return { nodes, links: d.graph.links.filter((l) => kept.has(l.a) && kept.has(l.b)) };
-}
-
-// The pinned message box. It always says who it sends to. With a node selected
-// that it does not point at, nothing can be sent until a system is chosen: text
-// meant for that node must not go to everyone.
-function homeCompose(d) {
-  const sel = d.graph.nodes.find((g) => g.key === HOME_SEL);
-  const to = HOME_TO, note = HOME_NOTE && Date.now() < HOME_NOTE.until ? HOME_NOTE : {};
-  const it = { type: "compose", key: "home_text", note: note.text, noteCls: note.cls };
-  if (sel && to.key !== sel.key) {
-    const known = d.nodes.some((n) => n.key === sel.key);
-    return { ...it, to: `TO: ${sel.label}${sel.name ? " " + sel.name : ""}`,
-      off: known ? "Choose MESHTASTIC or RETICULUM" : "No route to this node from here.",
-      action: { label: "CANCEL", onRun: (S) => homeSelect(S, null) } };
-  }
-  const drafts = to.sys === "mt" ? MC_DRAFTS : RNS_DRAFTS;
-  return { ...it, to: `TO: ${to.label} (${to.sys === "mt" ? "MT" : "RNS"})`,
-    toAction: to.sys === "rns" ? { label: "REQ PATH", onRun: (S) => homeReqPath(S, to) } : null,
-    // Short next to REQ PATH: both must fit on a 360 px screen.
-    action: to === HOME_ALL ? null : { label: to.sys === "rns" ? "ALL" : "BACK TO ALL", onRun: (S) => {
-      HOME_SEL = null; homeTo(S, HOME_ALL); } },
-    value: drafts[to.chat] || "", max: 200, placeholder: "Type a message", sendLabel: "Send",
-    onChange: (v) => { drafts[to.chat] = v; },
-    onSubmit: (S, text) => homeSend(S, to, text) };
-}
-
-// Ask Reticulum for a path to the recipient: ONE request per press, on every
-// Reticulum interface. Then watch rnsd's own table (sends nothing) for the answer.
-// Stops as soon as something else is shown in the box.
-async function homeReqPath(S, to) {
-  if (HOME_ASKING) return;
-  HOME_ASKING = true;
-  let mine = null;
-  const note = (t, cls, ms) => {
-    mine = HOME_NOTE = { text: t, cls, until: Date.now() + ms };
-    homeDraw(S);
-  };
-  const url = "/api/v1/messaging/rns/contacts/" + encodeURIComponent(to.chat) + "/path";
-  note(`requesting a path to ${to.label}…`, "", 20000);
-  const ctl = new AbortController();
-  const t = setTimeout(() => ctl.abort(), 12000);
-  let err = "", path = null;
-  try {
-    const { ok, d } = await jsend("POST", url, {}, ctl.signal);
-    if (ok) path = d.path;
-    else err = "path request failed: " + (typeof d.detail === "string" ? d.detail : "error");
-  } catch (e) {
-    err = "path request: no answer from this node";
-  } finally { clearTimeout(t); HOME_ASKING = false; }
-  if (!err) RNS_PATH_SEEN[to.chat] = Math.floor(Date.now() / 1000);
-  if (HOME_NOTE !== mine) return;
-  if (err) return note(err, "bad", 30000);
-  if (!(path && path.known)) note(`path requested, waiting for ${to.label}…`, "", 60000);
-  for (let i = 0; i < 15 && !(path && path.known); i++) {
-    await new Promise((r) => setTimeout(r, 2000));
-    if (HOME_NOTE !== mine || !HOME_ON) return;
-    try { path = (await jget(url)).d.path; } catch (e) { /* try again */ }
-    if (HOME_NOTE !== mine || !HOME_ON) return;
-  }
-  if (!(path && path.known)) return note(`no path to ${to.label} yet`, "bad", 30000);
-  note(`path to ${to.label} found` +
-    (path.hops != null ? ` (${path.hops} hop${path.hops === 1 ? "" : "s"})` : ""), "ok", 8000);
-  return S.reload();
-}
-
-// Send from the message box. The result stays in the box, where the operator is
-// looking, and a message that failed is put back so it need not be typed again.
-async function homeSend(S, to, text) {
-  const mt = to.sys === "mt", drafts = mt ? MC_DRAFTS : RNS_DRAFTS;
-  const note = (t, cls, ms) => { HOME_NOTE = { text: t, cls, until: Date.now() + ms }; homeDraw(S); };
-  note(`sending to ${to.label}…`, "", 20000);
-  const ctl = new AbortController();
-  const t = setTimeout(() => ctl.abort(), 12000);
-  let err = "";
-  try {
-    const { ok, d } = mt
-      ? await jsend("POST", MC + "/messages", { chat: to.chat, text }, ctl.signal)
-      : await jsend("POST", "/api/v1/messaging/rns/messages", { dest: to.chat, text }, ctl.signal);
-    if (!ok) err = `NOT SENT to ${to.label}: ${typeof d.detail === "string" ? d.detail : "error"}`;
-  } catch (e) {
-    err = `NO ANSWER from this node. Check the list before sending to ${to.label} again`;
-  } finally { clearTimeout(t); }
-  if (!err) {
-    note(`sent to ${to.label}`, "ok", 8000);
-    return HOME_ON ? S.reload() : undefined;
-  }
-  if (drafts[to.chat]) err += ` ("${text}")`;   // something new was typed meanwhile
-  else drafts[to.chat] = text;
-  note(err, "bad", 600000);
 }
 
 function homeItems(d, at, offline, reach) {
@@ -530,78 +431,83 @@ function homeItems(d, at, offline, reach) {
     `<div class="content"><div class="off">no other node seen</div></div>` });
   else {
     const graph = homeGraph(d);
+    const dots = new Set(d.nodes.filter((x) => {
+      const u = homeNodeUnread(d, x);
+      return u.mt || u.rns;
+    }).map((x) => x.key));
     items.push({ type: "content",
-      html: `<div class="content">${topoSvg(graph, HOME_SEL)}</div>`,
+      html: topoSvg(graph, HOME_SEL, dots),
       onTap: (S, key) => key === "more" ? S.go("mc_nodes")
         : homeSelect(S, key === HOME_SEL || graph.nodes.some((g) => g.key === key && g.state === "me")
           ? null : key) });
     // Display only: what is known about the node tapped in the diagram. Always two
     // lines, and the buttons' space is kept free, so selecting moves nothing.
     const g = graph.nodes.find((x) => x.key === HOME_SEL), n = d.nodes.find((x) => x.key === HOME_SEL);
-    const info = !n ? "" : n.lost ? "LOST " + ago(n.last_seen, now)
+    const info = !n ? (g ? "no route from here" : "") : n.lost ? "LOST " + ago(n.last_seen, now)
       : n.links.map((t) => `<span class="link">${esc(t)}` +
         // LoRa has no live link, only packets now and then: say how old the last one is.
         `${t === "LORA" ? `(${ago(n.mt.last_heard, now)})` : n.bars[t] ? barsHtml(n.bars[t]) : ""}</span>`).join(" ") +
         (n.via ? ` <span class="link">via ${esc(n.via)}</span>` : "");
     items.push({ type: "content", html: `<div class="row home-node">` +
-      `<span class="label">${g ? "SELECTED NODE: " + esc(g.label + (g.name ? " " + g.name : "")) : "SELECT A NODE"}` +
+      `<span class="label">${g ? "SELECTED NODE: " + esc(g.label + (g.name ? " " + g.name : "")) : "&nbsp;"}` +
       `<span class="info ${n && n.lost ? "bad" : ""}">${info || "&nbsp;"}</span></span></div>` });
     if (!n) items.push({ type: "content", html: `<div class="row-half home-slot" aria-hidden="true">` +
       `<div class="row"><span class="label">&nbsp;<span class="sub">&nbsp;</span></span></div></div>` });
     if (n) {
       const heard = n.mt.last_heard, name = `${n.label}${n.name ? " " + n.name : ""}`;
-      const on = (sys) => (HOME_TO.key === n.key && HOME_TO.sys === sys ? "✓ " : "");
+      // Both open the conversation, which marks it read.
+      const unread = homeNodeUnread(d, n);
       items.push({ type: "nav", key: "mt:" + n.key, half: true,
-        label: `${on("mt")}${`MESHTASTIC${n.mt.unread > 0 ? " ●" : ""}`}`,
+        label: `MESHTASTIC${unread.mt ? " ●" : ""}`,
         sub: !d.mt.running ? "not running" : !n.mt.id ? "radio not known"
           : !heard ? "not heard" : now - heard <= 900 ? `heard ${ago(heard, now)} ago`
           : `silent for ${ago(heard, now)}`,
-        onEnter: (S) => n.mt.id ? homeTo(S, { sys: "mt", chat: n.mt.id, label: name, key: n.key })
+        onEnter: (S) => n.mt.id ? S.go("mc_chat", { chat: n.mt.id, title: name })
           : S.msg("this node's Meshtastic radio is not known yet", false) });
       const add = !n.rns.contact && n.rns.card;
       items.push({ type: "nav", key: "rns:" + n.key, half: true,
-        label: `${on("rns")}${`RETICULUM${add ? ": ADD" : homeRnsUnread(d, n.rns.hash) ? " ●" : ""}`}`,
+        label: `RETICULUM${unread.rns ? " ●" : add ? ": ADD" : ""}`,
         sub: !d.rns.running ? "not running" : !d.rns.enabled ? "disabled"
           : n.rns.contact ? reach || "unknown" : add ? "not a contact" : "no address yet",
-        onEnter: (S) => homePickRns(S, n, name) });
+        onEnter: (S) => unread.rns || n.rns.contact ? S.go("rns_chat", { hash: n.rns.hash, host: name })
+          : homeAddRns(S, n, name) });
     }
   }
 
-  // ── messages: one line per conversation, newest first ─────────
-  // ALL and anything unread stay listed however old they are.
-  head("Messages", "");
-  d.chats.forEach((c, i) => {
+  // ── unread messages that show nowhere else: other channels, and direct
+  // messages from nodes that are gone. ALL has its own bar, the rest are dots
+  // in the diagram.
+  const hasDot = (c) => d.nodes.some((x) => (c.sys === "mt" ? x.mt.id : x.rns.hash) === c.chat);
+  d.chats.forEach((c) => {
     const n = homeUnread(d, c);
-    if (i >= HOME_CHATS && !n && c.label !== "ALL") return;
+    if (!n || c.chat === HOME_GROUP || hasDot(c)) return;
     const failed = c.mine && c.state === "failed";
     items.push({ type: "nav", key: `chat:${c.sys}:${c.chat}`,
-      cls: "home-chat" + (n ? " is-new" : ""), lead: c.label, tag: c.sys === "mt" ? "MT" : "RNS",
-      label: c.ts == null ? "no messages yet"
-        : `${c.from ? c.from + ": " : ""}${c.text}`,
+      cls: "home-chat is-new", lead: c.label, tag: c.sys === "mt" ? "MT" : "RNS",
+      label: `${c.from ? c.from + ": " : ""}${c.text}`,
       // Never next to the text: "2 Need pickup" reads as part of the message.
-      badge: n ? `● ${n}` : "",
-      right: failed ? "FAILED" : c.ts == null ? "" : ago(c.ts, now), rightCls: failed ? "bad" : "",
+      badge: `● ${n}`,
+      right: failed ? "FAILED" : ago(c.ts, now), rightCls: failed ? "bad" : "",
       onEnter: (S) => c.sys === "mt" ? S.go("mc_chat", { chat: c.chat, title: c.title })
         : S.go("rns_chat", { hash: c.chat, host: c.title }) });
   });
 
   items.push({ type: "nav", key: "menu", label: "» MENU", to: "menu" });
-  items.push(homeCompose(d));
+  const all = d.chats.find((c) => c.chat === HOME_GROUP);   // always in the answer
+  items.push({ type: "nav", key: "group", label: "GROUP CHANNEL (MT)",
+    badge: all.unread ? `● ${all.unread}` : "",
+    onEnter: (S) => S.go("mc_chat", { chat: all.chat, title: all.title }) });
   return items;
 }
 
-// Point the message box at a node's Reticulum address; saves it as a contact first
-// if needed.
-async function homePickRns(S, n, name) {
-  if (!n.rns.contact) {
-    if (!n.rns.card) return S.msg("this node's Reticulum address is not known yet", false);
-    const { ok, d } = await jsend("POST", "/api/v1/messaging/rns/contacts",
-      { card: n.rns.card, source: "mesh" });
-    if (!ok) return S.msg("add failed: " + (d.detail || "error"), false);
-    n.rns.contact = true;
-    if (HOME_SEL !== n.key) return;   // moved on meanwhile: don't redirect the box
-  }
-  homeTo(S, { sys: "rns", chat: n.rns.hash, label: name, key: n.key });
+// Save a node as a Reticulum contact, then open its conversation.
+async function homeAddRns(S, n, name) {
+  if (!n.rns.card) return S.msg("this node's Reticulum address is not known yet", false);
+  const { ok, d } = await jsend("POST", "/api/v1/messaging/rns/contacts",
+    { card: n.rns.card, source: "mesh" });
+  if (HOME_SEL !== n.key) return;   // moved on meanwhile
+  if (!ok) return S.msg("add failed: " + (d.detail || "error"), false);
+  return S.go("rns_chat", { hash: n.rns.hash, host: name });
 }
 
 // ── Mesh diagram (home screen) ──────────────────────────────────
@@ -609,18 +515,21 @@ async function homePickRns(S, n, name) {
 // one line per pair of nodes; the row under it has the details of the selected node.
 // All nodes sit on one ellipse, this node on top: a node only moves when nodes come
 // or go, not when a link changes. With many nodes a line can pass behind a label;
-// selecting a node dims the links that aren't its.
-function topoSvg(d, sel) {
+// selecting a node dims the links that aren't its. `dots` = keys of the nodes with an
+// unread direct message: a dot under the label.
+// Positions are percentages, so CSS alone stretches the diagram over the free height
+// (.topo-box) while labels keep their size. The minimum height keeps labels apart.
+function topoSvg(d, sel, dots) {
   const N = d.nodes.length, small = N > 8;
   const bw = small ? 54 : 76, bh = 24;
-  const W = 360, rx = 178 - bw / 2, ry = Math.max(45, 12 * N);
   const at = {};
   d.nodes.forEach((n, i) => {
     const t = (2 * Math.PI * i) / N - Math.PI / 2;
-    at[n.key] = { x: W / 2 + rx * Math.cos(t), y: ry * Math.sin(t) };
+    at[n.key] = { x: 50 + 50 * Math.cos(t), y: Math.sin(t) };
   });
   const ys = Object.values(at).map((p) => p.y);
-  const top = Math.min(...ys) - 24, H = Math.max(...ys) + 24 - top;   // no empty rows
+  const top = Math.min(...ys), span = Math.max(...ys) - top;
+  Object.values(at).forEach((p) => { p.y = 100 * (p.y - top) / span; });   // no empty rows
   // The best link of each pair: lowest Babel cost (LoRa has none, so it comes last).
   const best = {}, cost = (l) => l.cost ?? Infinity;
   d.links.forEach((l) => {
@@ -633,8 +542,8 @@ function topoSvg(d, sel) {
     // Told apart by dashes, not colour alone: colours look alike in the night theme.
     const kind = l.type === "LORA" ? " lora" : l.bars && l.bars <= 2 ? " weak" : "";
     const dim = sel && l.a !== sel && l.b !== sel ? " dim" : "";
-    return `<line class="tl${kind}${dim}" x1="${a.x.toFixed(1)}" y1="${a.y.toFixed(1)}" ` +
-      `x2="${b.x.toFixed(1)}" y2="${b.y.toFixed(1)}"/>`;
+    return `<line class="tl${kind}${dim}" x1="${a.x.toFixed(1)}%" y1="${a.y.toFixed(1)}%" ` +
+      `x2="${b.x.toFixed(1)}%" y2="${b.y.toFixed(1)}%"/>`;
   }).join("");
   const labels = d.nodes.map((n) => {
     const p = at[n.key], max = small ? 5 : 8;
@@ -642,12 +551,15 @@ function topoSvg(d, sel) {
     const label = full.length > max ? full.slice(0, max - 1) + "…" : full;
     const long = small || label.length > 5;
     const w = label.length * (long ? 7.5 : 10) + 14;
-    return `<g class="tn s-${n.state}${n.key === sel ? " sel" : ""}" data-tap="${esc(n.key)}">` +
-      `<rect class="hit" x="${p.x - bw / 2}" y="${p.y - 24}" width="${bw}" height="48"/>` +
-      `<rect class="box" x="${p.x - w / 2}" y="${p.y - bh / 2}" width="${w}" height="${bh}"/>` +
-      `<text class="${long ? "long" : ""}" x="${p.x}" y="${p.y + 5}">${esc(label)}</text></g>`;
+    return `<svg x="${p.x.toFixed(1)}%" y="${p.y.toFixed(1)}%">` +
+      `<g class="tn s-${n.state}${n.key === sel ? " sel" : ""}" data-tap="${esc(n.key)}">` +
+      `<rect class="hit" x="${-bw / 2}" y="-24" width="${bw}" height="48"/>` +
+      `<rect class="box" x="${-w / 2}" y="${-bh / 2}" width="${w}" height="${bh}"/>` +
+      `<text class="${long ? "long" : ""}" x="0" y="5">${esc(label)}</text>` +
+      (dots.has(n.key) ? `<circle class="dot" cx="0" cy="${bh / 2 + 7}" r="4.5"/>` : "") + `</g></svg>`;
   }).join("");
-  return `<svg class="topo" viewBox="0 ${top} ${W} ${H}">${lines}${labels}</svg>`;
+  return `<div class="topo-box" style="min-height:${Math.max(90, 24 * N) + 52}px">` +
+    `<svg class="topo">${lines}${labels}</svg></div>`;
 }
 
 // ── Link test page state ─────────────────────────────────────────
@@ -860,22 +772,21 @@ function meshFillFrom(cfg) {
 //   fnum     selectable  -> +/- by step in edit mode (min/max)
 //   ftext    selectable  -> focus an <input> in edit mode
 //   content  static       -> raw html (skipped by the cursor)
-//   compose  pinned       -> message box under the list. Optional: to (recipient
-//            line), toAction {label, onRun} right after it, action (same) at the
-//            end, note + noteCls (send result), off (text shown instead of the input: nothing can be sent)
+//   compose  pinned       -> message box under the list
 // Optional on a row: key (cursor follows it across refreshes), lead (bold name
 // column), tag (short column), right (or rightHtml, already escaped) + rightCls
 // (right column), badge (under right), sub (second line), half (half
 // width, two side by side), cls (extra CSS class).
 // A content item may have onTap(S, key): called for taps on its [data-tap=key].
 const PAGES = {
-  // First screen, for use under stress: who is connected, how well, and a message
-  // box. Everything else is behind MENU.
+  // First screen, for use under stress: who is connected, how well, and who
+  // sent a message. Everything else is behind MENU.
   home: {
     title: "",
     help: "home",
     dynamic: 5000,
     openAtTop: true,
+    fill: true,   // the diagram takes the free height
     onEnter: (S) => {
       HOME_ON = true;
       msgWsOpen(S);
@@ -883,7 +794,7 @@ const PAGES = {
       HOME_TIMER = setTimeout(() => S.reload(), 1500);
     },
     onLeave: () => {
-      HOME_ON = false; HOME_SEL = null; HOME_TO = HOME_ALL; HOME_NOTE = null;
+      HOME_ON = false; HOME_SEL = null;
       clearTimeout(HOME_TIMER);
       msgWsClose();
     },
